@@ -1,5 +1,5 @@
 local DarkyX = {}
-DarkyX.Version = "gen2-rework3+green-header+toolbar+info-button+box-rail+new-loading-title"
+DarkyX.Version = "gen2-rework4+header-light+info-dropdown-fit+square-float+new-logo"
 DarkyX.Debug = false -- true = print DarkyX messages to the console (off by default so nothing is written to the output log)
 
 local Players = game:GetService("Players")
@@ -843,7 +843,7 @@ end
 
 -- LoadingTitle icon: sits on the LEFT of the big title, and the icon + title are centered together on screen.
 -- Default image is set here; CreateWindow({ LoadingIcon = "rbxassetid://..." }) changes it, LoadingIcon = false hides it.
-local DEFAULT_LOADING_ICON = "rbxassetid://122219837651457"
+local DEFAULT_LOADING_ICON = "rbxassetid://106542977535119" -- new logo
 local LOADING_ICON_SIZE = 60 -- medium: a bit shorter than the 74px title text
 local function addLoadingIcon(label, iconValue)
     if iconValue == false then return nil end
@@ -2955,6 +2955,19 @@ local function createWindowImpl(self, config)
             Name = "HeaderFill", BackgroundColor3 = headerBottom, BorderSizePixel = 0,
             Position = UDim2.new(0, 0, 1, -(CORNER_LARGE + 1)), Size = UDim2.new(1, 0, 0, CORNER_LARGE + 1), ZIndex = 9,
         }, headerCard)
+        -- the LIGHT WHITE EFFECT (same as the window / element boxes): a soft white light from the top edge + a thin glass highlight.
+        -- (the green header covers the window's own light, so it needs its own; Effect = false turns both off)
+        addTopLight(headerCard, WINDOW_RADIUS, 10, 2.6)
+        local headerShine = new("Frame", {
+            Name = "Shine", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Active = false,
+            Position = UDim2.fromOffset(0, 1), Size = UDim2.new(1, 0, 0, 1), ZIndex = 11,
+        }, headerCard)
+        new("UIGradient", {
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.14, 0.62),
+                NumberSequenceKeypoint.new(0.86, 0.62), NumberSequenceKeypoint.new(1, 1),
+            }),
+        }, headerShine)
         local headerLine = new("Frame", { -- thin divider under the header
             Name = "HeaderLine", BackgroundColor3 = headerColor:Lerp(Color3.new(0, 0, 0), 0.5),
             BorderSizePixel = 0, Position = UDim2.new(0, 0, 1, -1), Size = UDim2.new(1, 0, 0, 1), ZIndex = 10,
@@ -4006,8 +4019,10 @@ local function createWindowImpl(self, config)
         return tag
     end
 
-    local floatingWidth = tonumber(config.floatingWidth) or 168 -- a little longer button (floatingWidth = ... still overrides)
-    local floatingHeight = tonumber(config.floatingHeight) or 48
+    -- Gen 2: the floating button is a SQUARE with only the icon (no title). floatingSize = 48 (default) sets its side,
+    -- floatingWidth / floatingHeight still override. The icon is config.floatingIcon, else config.Image.
+    local floatingWidth = tonumber(config.floatingWidth) or tonumber(config.floatingSize) or 48
+    local floatingHeight = tonumber(config.floatingHeight) or tonumber(config.floatingSize) or 48
     local floating = new("TextButton", {
         AutoButtonColor = false,
         BackgroundColor3 = elementBox,
@@ -4019,8 +4034,18 @@ local function createWindowImpl(self, config)
         ZIndex = 120,
         Visible = false,
     }, screenGui)
-    corner(floating, UDim.new(1, 0))
-    -- same light-white glass look as the element boxes (no border): white top edge falling off to grey
+    corner(floating, UDim.new(0, CORNER_LARGE)) -- square, with a small corner
+    do -- lit border like every other button
+        local floatingEdge = stroke(floating, Color3.fromRGB(150, 150, 156), 0, 1)
+        new("UIGradient", {
+            Name = "EdgeGradient", Rotation = 90,
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, lightUi and 0.05 or 0.35), NumberSequenceKeypoint.new(0.5, lightUi and 0.2 or 0.68),
+                NumberSequenceKeypoint.new(1, lightUi and 0.3 or 0.84),
+            }),
+        }, floatingEdge)
+    end
+    -- same light-white glass look as the element boxes: white top edge falling off to grey
     new("UIGradient", {
         Name = "ElementSheen",
         Rotation = 90,
@@ -4034,7 +4059,7 @@ local function createWindowImpl(self, config)
         Name = "TopLight", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Active = false,
         Size = UDim2.fromScale(1, 1), ZIndex = 121,
     }, floating)
-    corner(floatingTopLight, UDim.new(1, 0))
+    corner(floatingTopLight, UDim.new(0, CORNER_LARGE))
     new("UIGradient", {
         Rotation = 90,
         Transparency = NumberSequence.new({
@@ -4048,7 +4073,7 @@ local function createWindowImpl(self, config)
         Name = "Shine", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Active = false,
         Size = UDim2.fromScale(1, 1), ZIndex = 122,
     }, floating)
-    corner(floatingShine, UDim.new(1, 0))
+    corner(floatingShine, UDim.new(0, CORNER_LARGE))
     local floatingShineGradient = new("UIGradient", {
         Rotation = 20,
         Offset = Vector2.new(-1.2, 0),
@@ -4070,42 +4095,22 @@ local function createWindowImpl(self, config)
         if floating.Visible then task.delay(0.12, playFloatingShine) end
     end)
     floating.MouseButton1Down:Connect(playFloatingShine)
-    -- bigger icon / image (about 60% of the button height: 28px on the default 48px button)
-    local floatingIconSize = math.floor(floatingHeight * 0.6)
-    local floatingTextX = 14 + floatingIconSize + 8
+    -- ONLY the icon / image, centered in the square (about 56% of the button: 27 px on the default 48 px button)
+    local floatingIconSize = math.floor(math.min(floatingWidth, floatingHeight) * 0.56)
     local floatingIcon = makeIcon(floating, (not isBlankAsset(config.floatingIcon) and config.floatingIcon) or (not isBlankAsset(config.Image) and config.Image) or "panel-top", floatingIconSize, Color3.new(1, 1, 1), 123)
     if floatingIcon then
-        floatingIcon.AnchorPoint = Vector2.new(0, 0.5)
-        floatingIcon.Position = UDim2.new(0, 14, 0.5, 0)
+        floatingIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+        floatingIcon.Position = UDim2.fromScale(0.5, 0.5)
         floatingIcon.BorderSizePixel = 0
         addScale(floatingIcon, 1)
     else
-        floatingTextX = 18
+        new("TextLabel", { -- no icon could be resolved: the first letter of the title
+            BackgroundTransparency = 1, BorderSizePixel = 0,
+            Text = string.upper(string.sub(tostring(config.floatingTitle or config.name or "D"), 1, 1)),
+            TextColor3 = theme.Text, Font = Enum.Font.GothamBold, TextSize = 18,
+            Size = UDim2.fromScale(1, 1), ZIndex = 123,
+        }, floating)
     end
-    new("TextLabel", {
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Text = tostring(config.floatingTitle or config.name or "DarkyX Hub"),
-        TextColor3 = theme.Text,
-        Font = Enum.Font.GothamBold,
-        TextSize = 11,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        Position = UDim2.fromOffset(floatingTextX, 10),
-        Size = UDim2.new(1, -(floatingTextX + 12), 0, 15),
-        ZIndex = 123,
-    }, floating)
-    new("TextLabel", {
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Text = tostring(config.floatingSubtitle or "Tap to show"),
-        TextColor3 = theme.Muted,
-        Font = Enum.Font.Gotham,
-        TextSize = 9,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        Position = UDim2.fromOffset(floatingTextX, 27),
-        Size = UDim2.new(1, -(floatingTextX + 12), 0, 13),
-        ZIndex = 123,
-    }, floating)
     -- The floating button has ONE position. It is set a single time (a default spot just above the window) and after
     -- that it changes ONLY when the player drags it. Opening / closing, resizing or scaling the window, and
     -- Animations never move it. (floating.Position itself is the saved position.)
@@ -4163,7 +4168,7 @@ local function createWindowImpl(self, config)
         end
     end
     floating.MouseEnter:Connect(function()
-        tween(floating, 0.18, {BackgroundColor3 = elementBoxHover, Size = UDim2.fromOffset(floatingWidth + 5, floatingHeight + 2)})
+        tween(floating, 0.18, {BackgroundColor3 = elementBoxHover, Size = UDim2.fromOffset(floatingWidth + 4, floatingHeight + 4)})
         if floatingIcon then tween(floatingIcon, 0.18, {ImageColor3 = Color3.new(1, 1, 1)}) end
         playFloatingShine()
     end)
@@ -4378,7 +4383,7 @@ local function createWindowImpl(self, config)
         local startPos = UDim2.fromOffset(floatPos.X.Offset + floatingWidth * 0.5, floatPos.Y.Offset + floatingHeight * 0.5)
         -- the window starts SMALL and hidden behind the floating button (80% of its size, same center)
         local pillW, pillH = floatingWidth * 0.8 / windowScale, floatingHeight * 0.8 / windowScale
-        local pillRadius = UDim.new(0, pillH / 2)
+        local pillRadius = UDim.new(0, math.min(pillH / 2, CORNER_LARGE + 2)) -- (square button: a small corner while it morphs)
         local target = UDim2.fromOffset(windowWidth, windowHeight)
 
         floatingSlide = true -- the floating button stays visible until the window starts to expand
@@ -4457,7 +4462,7 @@ local function createWindowImpl(self, config)
 
         -- fast: the window shrinks AND slides up at the same time, turning into the floating button
         local pillW, pillH = floatingWidth * 0.94 / windowScale, floatingHeight * 0.94 / windowScale
-        local pillRadius = UDim.new(0, pillH / 2)
+        local pillRadius = UDim.new(0, math.min(pillH / 2, CORNER_LARGE + 2)) -- (square button: a small corner while it morphs)
         local duration = 0.22
 
         main.ClipsDescendants = true
@@ -4475,7 +4480,7 @@ local function createWindowImpl(self, config)
         task.delay(duration * 0.8, function()
             if not alive() then return end
             floating.Visible = true
-            floating.Size = UDim2.fromOffset(floatingWidth - 4, floatingHeight - 2)
+            floating.Size = UDim2.fromOffset(floatingWidth - 4, floatingHeight - 4)
             tween(floating, 0.2, {Size = UDim2.fromOffset(floatingWidth, floatingHeight)}, Enum.EasingStyle.Back)
         end)
         -- hide the small window the moment the shrink ends. Three triggers (tween end, timer, safety timer) and a
@@ -5979,38 +5984,50 @@ local function createWindowImpl(self, config)
     end
 
     -- ---------------------------------------------------------------
-    -- DESCRIPTION DROPDOWN (Gen 2): tap an element's small info button -> a dropdown with the whole Description opens
-    -- under it. Tap the button again, "Close" or anywhere outside -> it closes. (own block: keeps the locals out of the limit)
+    -- DESCRIPTION DROPDOWN (Gen 2): tap an element's small info button -> a dropdown with the whole Description opens.
+    --   * the CLOSE button is always at the top right of the dropdown (tap outside / tap the info button again also close it)
+    --   * it always fits inside the window: under the button, or above it when the element is at the bottom of the window
+    --   * a long Description scrolls inside the dropdown
+    -- (own block: keeps the locals out of the 200-locals limit of this big function)
     -- ---------------------------------------------------------------
     do
+        local PAD, HEAD_H, SIDE = 12, 24, 8
         local catcher = new("TextButton", {
             Name = "InfoCatcher", AutoButtonColor = false, Text = "", BackgroundTransparency = 1,
             Size = UDim2.fromScale(1, 1), ZIndex = 68, Visible = false,
         }, main)
         local box = new("Frame", {
             Name = "InfoDropdown", BackgroundColor3 = lightUi and theme.Panel or Color3.fromRGB(20, 20, 23), BorderSizePixel = 0,
-            Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(250, 0), AutomaticSize = Enum.AutomaticSize.Y,
-            ZIndex = 70, Visible = false,
+            Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(250, 100), ZIndex = 70, Visible = false,
         }, main)
         window._StyleButton(box, UDim.new(0, CORNER_LARGE))
         local boxScale = addScale(box, 1)
-        new("UIPadding", {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10)}, box)
-        new("UIListLayout", {Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder}, box)
         local heading = new("TextLabel", {
             BackgroundTransparency = 1, Text = "", TextColor3 = theme.Text, Font = Enum.Font.GothamBold, TextSize = 12,
             TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-            Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1, ZIndex = 72,
-        }, box)
-        local body = new("TextLabel", {
-            BackgroundTransparency = 1, Text = "", TextColor3 = theme.Muted, Font = Enum.Font.Gotham, TextSize = 11,
-            TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2, ZIndex = 72,
+            Position = UDim2.fromOffset(PAD, SIDE), Size = UDim2.new(1, -(PAD + 76), 0, HEAD_H), ZIndex = 72,
         }, box)
         local closeButton = new("TextButton", {
-            AutoButtonColor = false, Text = "Close", TextColor3 = theme.Text, Font = Enum.Font.GothamMedium, TextSize = 11,
-            BackgroundColor3 = elementBox, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = 3, ZIndex = 72,
+            Name = "Close", AutoButtonColor = false, Text = "Close", TextColor3 = theme.Text, Font = Enum.Font.GothamMedium, TextSize = 11,
+            BackgroundColor3 = elementBox, AnchorPoint = Vector2.new(1, 0),
+            Position = UDim2.new(1, -SIDE, 0, SIDE), Size = UDim2.fromOffset(58, HEAD_H), ZIndex = 74,
         }, box)
         window._StyleButton(closeButton)
+        local divider = new("Frame", {
+            BackgroundColor3 = lightUi and Color3.fromRGB(200, 204, 214) or Color3.fromRGB(58, 58, 64), BackgroundTransparency = 0.4,
+            BorderSizePixel = 0, Position = UDim2.fromOffset(PAD, SIDE + HEAD_H + 5), Size = UDim2.new(1, -PAD * 2, 0, 1), ZIndex = 72,
+        }, box)
+        local scroller = new("ScrollingFrame", {
+            BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+            ScrollBarImageColor3 = lightUi and Color3.fromRGB(150, 154, 166) or Color3.fromRGB(110, 110, 118),
+            ScrollingDirection = Enum.ScrollingDirection.Y, CanvasSize = UDim2.new(),
+            Position = UDim2.fromOffset(PAD, SIDE + HEAD_H + 11), Size = UDim2.new(1, -PAD * 2, 0, 40), ZIndex = 72,
+        }, box)
+        local body = new("TextLabel", {
+            BackgroundTransparency = 1, Text = "", TextColor3 = lightUi and theme.Text or Color3.fromRGB(190, 190, 198), Font = Enum.Font.Gotham, TextSize = 11,
+            TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+            Size = UDim2.new(1, -8, 0, 20), ZIndex = 73,
+        }, scroller)
 
         local currentButton, scrollWatch
         local token = 0
@@ -6035,31 +6052,56 @@ local function createWindowImpl(self, config)
             currentButton = infoButton
             token += 1
             if scrollWatch then scrollWatch:Disconnect(); scrollWatch = nil end
+            local text = tostring(infoButton:GetAttribute("Detail") or "")
             heading.Text = tostring(infoButton:GetAttribute("DetailTitle") or "")
-            body.Text = tostring(infoButton:GetAttribute("Detail") or "")
+            body.Text = text
+
             local scale = math.max(mainScale.Scale, 0.01)
-            local boxWidth = math.min(250, windowWidth - 20)
-            box.Size = UDim2.fromOffset(boxWidth, 0)
+            local boxWidth = math.min(260, windowWidth - 20)
+            local textWidth = boxWidth - PAD * 2 - 8
+            local okSize, measured = pcall(function()
+                return TextService:GetTextSize(text, 11, Enum.Font.Gotham, Vector2.new(textWidth, 10000))
+            end)
+            local textHeight = math.max(16, okSize and math.ceil(measured.Y) + 4 or 40)
+
+            -- where does it fit? under the button, above it, or (if neither has room) on the bigger side with a scrolling text
             local rel = (infoButton.AbsolutePosition - main.AbsolutePosition) / scale
-            local x = math.clamp(rel.X - 8, 10, math.max(10, windowWidth - boxWidth - 10))
-            local y = rel.Y + infoButton.AbsoluteSize.Y / scale + 6
-            box.Position = UDim2.fromOffset(x, y)
+            local belowY = rel.Y + infoButton.AbsoluteSize.Y / scale + 6
+            local spaceBelow = windowHeight - belowY - 8
+            local spaceAbove = rel.Y - 6 - 8
+            local chrome = SIDE + HEAD_H + 11 + 12 -- everything except the text
+            local wanted = chrome + textHeight
+            local y, bodyHeight
+            if wanted <= spaceBelow then
+                y, bodyHeight = belowY, textHeight
+            elseif wanted <= spaceAbove then
+                y, bodyHeight = rel.Y - 6 - wanted, textHeight
+            elseif spaceBelow >= spaceAbove then
+                bodyHeight = math.max(32, spaceBelow - chrome)
+                y = belowY
+            else
+                bodyHeight = math.max(32, spaceAbove - chrome)
+                y = rel.Y - 6 - (chrome + bodyHeight)
+            end
+            bodyHeight = math.min(bodyHeight, 230)
+            local totalHeight = chrome + bodyHeight
+            y = math.clamp(y, 8, math.max(8, windowHeight - totalHeight - 8)) -- never outside the window
+
+            box.Size = UDim2.fromOffset(boxWidth, totalHeight)
+            scroller.Size = UDim2.new(1, -PAD * 2, 0, bodyHeight)
+            scroller.CanvasSize = UDim2.fromOffset(0, textHeight)
+            scroller.CanvasPosition = Vector2.new(0, 0)
+            body.Size = UDim2.new(1, -8, 0, textHeight)
+            box.Position = UDim2.fromOffset(math.clamp(rel.X - 8, 10, math.max(10, windowWidth - boxWidth - 10)), y)
             box.Visible = true
             catcher.Visible = true
             if fresh then boxScale.Scale = 0.94 end
             tween(boxScale, 0.2, {Scale = 1}, Enum.EasingStyle.Quint)
-            -- if it does not fit under the button, open it above the button instead
-            task.defer(function()
-                if currentButton ~= infoButton or not box.Parent then return end
-                local height = box.AbsoluteSize.Y / scale
-                if y + height > windowHeight - 8 then
-                    box.Position = UDim2.fromOffset(x, math.max(8, rel.Y - height - 6))
-                end
-            end)
-            -- the dropdown is fixed on the window: scrolling the page closes it
-            local scroller = infoButton:FindFirstAncestorOfClass("ScrollingFrame")
-            if scroller then
-                scrollWatch = scroller:GetPropertyChangedSignal("CanvasPosition"):Connect(closeInfo)
+
+            -- the dropdown is fixed on the window: scrolling the PAGE closes it
+            local pageScroller = infoButton:FindFirstAncestorOfClass("ScrollingFrame")
+            if pageScroller then
+                scrollWatch = pageScroller:GetPropertyChangedSignal("CanvasPosition"):Connect(closeInfo)
             end
         end
         infoHandlers[screenGui] = openInfo
