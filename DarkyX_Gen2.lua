@@ -1,5 +1,5 @@
 local DarkyX = {}
-DarkyX.Version = "gen2-rework5+inline-description+header-logo+popup-after-loading"
+DarkyX.Version = "gen2-rework6+description-bar+3d-header+old-logo"
 DarkyX.Debug = false -- true = print DarkyX messages to the console (off by default so nothing is written to the output log)
 
 local Players = game:GetService("Players")
@@ -843,7 +843,8 @@ end
 
 -- LoadingTitle icon: sits on the LEFT of the big title, and the icon + title are centered together on screen.
 -- Default image is set here; CreateWindow({ LoadingIcon = "rbxassetid://..." }) changes it, LoadingIcon = false hides it.
-local DEFAULT_LOADING_ICON = "rbxassetid://106542977535119" -- new logo
+local NEW_LOGO = "rbxassetid://106542977535119" -- the new logo (has a problem: NOT used for now)
+local DEFAULT_LOADING_ICON = "rbxassetid://122219837651457" -- the OLD logo, used again for the time being (switch to NEW_LOGO later)
 local LOADING_ICON_SIZE = 60 -- medium: a bit shorter than the 74px title text
 local function addLoadingIcon(label, iconValue)
     if iconValue == false then return nil end
@@ -2979,47 +2980,70 @@ local function createWindowImpl(self, config)
     -- config.Image is reserved for the FloatingButton logo.
     local titleLeft = 0 -- the title wrapper itself sits at x = 14 (no logo) or x = 54 (next to the header logo)
     if window._HeaderTopbar then
-        -- header topper: the SAME width as the UI library (edge to edge). Only its top follows the window's rounded corners.
-        -- the header is GREEN by default. CreateWindow({ HeaderColor = Color3.fromRGB(...) }) changes it.
+        -- header topper (3D): ONE solid piece, the SAME width as the UI library. Only its top follows the window's rounded corners.
+        --   * green gradient: lighter on top, darker at the bottom (ONE gradient - the lower corner filler continues the SAME gradient,
+        --     so there is no second "layer" / band any more)
+        --   * glossy upper half + bright top edge + soft light (the light white effect)
+        --   * dark bottom edge + a soft shadow cast on the page below = the bar looks raised
+        -- CreateWindow({ HeaderColor = Color3.fromRGB(...) }) changes the green.
+        local HEADER_H = 58
         local headerColor = typeof(config.HeaderColor) == "Color3" and config.HeaderColor or Color3.fromRGB(24, 128, 78)
-        local headerTop = headerColor:Lerp(Color3.new(1, 1, 1), 0.1)
-        local headerBottom = headerColor:Lerp(Color3.new(0, 0, 0), 0.2)
+        local headerTop = headerColor:Lerp(Color3.new(1, 1, 1), 0.18)
+        local headerBottom = headerColor:Lerp(Color3.new(0, 0, 0), 0.3)
+        local fillHeight = CORNER_LARGE + 1
         local headerCard = new("Frame", {
-            Name = "HeaderCard", BackgroundColor3 = headerColor, BorderSizePixel = 0,
-            Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 58), ZIndex = 9,
+            Name = "HeaderCard", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, -- (white: the gradient gives the exact colours)
+            Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, HEADER_H), ZIndex = 9,
         }, topBar)
         corner(headerCard, WINDOW_RADIUS)
         new("UIGradient", {
             Name = "HeaderGradient", Rotation = 90,
             Color = ColorSequence.new({ColorSequenceKeypoint.new(0, headerTop), ColorSequenceKeypoint.new(1, headerBottom)}),
         }, headerCard)
-        new("Frame", { -- squares off the lower corners of the header
-            Name = "HeaderFill", BackgroundColor3 = headerBottom, BorderSizePixel = 0,
-            Position = UDim2.new(0, 0, 1, -(CORNER_LARGE + 1)), Size = UDim2.new(1, 0, 0, CORNER_LARGE + 1), ZIndex = 9,
+        local headerFill = new("Frame", { -- squares off the lower corners: it continues the SAME gradient (exact sub-range)
+            Name = "HeaderFill", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
+            Position = UDim2.new(0, 0, 1, -fillHeight), Size = UDim2.new(1, 0, 0, fillHeight), ZIndex = 9,
         }, headerCard)
-        -- the LIGHT WHITE EFFECT (same as the window / element boxes): a soft white light from the top edge + a thin glass highlight.
-        -- (the green header covers the window's own light, so it needs its own; Effect = false turns both off)
-        addTopLight(headerCard, WINDOW_RADIUS, 10, 2.6)
-        local headerShine = new("Frame", {
+        new("UIGradient", {
+            Rotation = 90,
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, headerTop:Lerp(headerBottom, (HEADER_H - fillHeight) / HEADER_H)),
+                ColorSequenceKeypoint.new(1, headerBottom),
+            }),
+        }, headerFill)
+        -- the LIGHT WHITE EFFECT (same as the window / element boxes): soft white light from the top edge (Effect = false turns it off)
+        addTopLight(headerCard, WINDOW_RADIUS, 10, 2.4)
+        local gloss = new("Frame", { -- glossy upper half
+            Name = "Gloss", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Active = false,
+            Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0.5, 0), ZIndex = 10,
+        }, headerCard)
+        corner(gloss, WINDOW_RADIUS)
+        new("UIGradient", {
+            Rotation = 90,
+            Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.86), NumberSequenceKeypoint.new(1, 1)}),
+        }, gloss)
+        local headerShine = new("Frame", { -- bright top edge
             Name = "Shine", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Active = false,
             Position = UDim2.fromOffset(0, 1), Size = UDim2.new(1, 0, 0, 1), ZIndex = 11,
         }, headerCard)
         new("UIGradient", {
             Transparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.14, 0.62),
-                NumberSequenceKeypoint.new(0.86, 0.62), NumberSequenceKeypoint.new(1, 1),
+                NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.12, 0.45),
+                NumberSequenceKeypoint.new(0.88, 0.45), NumberSequenceKeypoint.new(1, 1),
             }),
         }, headerShine)
-        local headerLine = new("Frame", { -- thin divider under the header
-            Name = "HeaderLine", BackgroundColor3 = headerColor:Lerp(Color3.new(0, 0, 0), 0.5),
-            BorderSizePixel = 0, Position = UDim2.new(0, 0, 1, -1), Size = UDim2.new(1, 0, 0, 1), ZIndex = 10,
+        new("Frame", { -- dark bottom edge (bevel)
+            Name = "HeaderLine", BackgroundColor3 = headerColor:Lerp(Color3.new(0, 0, 0), 0.62), BorderSizePixel = 0,
+            Position = UDim2.new(0, 0, 1, -2), Size = UDim2.new(1, 0, 0, 2), ZIndex = 10,
+        }, headerCard)
+        local headerShadow = new("Frame", { -- soft shadow the raised bar casts on the page
+            Name = "HeaderShadow", BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0, Active = false,
+            Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 0, 12), ZIndex = 8,
         }, headerCard)
         new("UIGradient", {
-            Transparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.12, 0.35),
-                NumberSequenceKeypoint.new(0.88, 0.35), NumberSequenceKeypoint.new(1, 1),
-            }),
-        }, headerLine)
+            Rotation = 90,
+            Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 1)}),
+        }, headerShadow)
         -- NEW logo: config.Image (lucide name, asset id or rbxassetid://). NO box around it, and a bigger icon (34 px).
         -- If the icon cannot be loaded, the new DarkyX logo is used (never an empty spot).
         local logoValue = config.Image
@@ -6072,26 +6096,45 @@ local function createWindowImpl(self, config)
                 LayoutOrder = order + 1, ZIndex = math.max(root.ZIndex, 8),
             }, list)
             window._StyleButton(card, UDim.new(0, CORNER_LARGE))
-            new("UIPadding", {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 10)}, card)
-            new("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, card)
-            local head = new("Frame", {BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = 1, ZIndex = card.ZIndex + 1}, card)
+            new("UIListLayout", {Padding = UDim.new(0, 0), SortOrder = Enum.SortOrder.LayoutOrder}, card)
+            -- the BAR: flush with the top edge of the card (title on the left, Close on the right)
+            local barColor = lightUi and theme.Panel2 or Color3.fromRGB(33, 33, 37)
+            local bar = new("Frame", {
+                Name = "Bar", BackgroundColor3 = barColor, BorderSizePixel = 0,
+                Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 1, ZIndex = card.ZIndex + 1,
+            }, card)
+            corner(bar, UDim.new(0, CORNER_LARGE))
+            new("Frame", { -- squares off the lower corners of the bar
+                BackgroundColor3 = barColor, BorderSizePixel = 0,
+                Position = UDim2.new(0, 0, 1, -CORNER_LARGE), Size = UDim2.new(1, 0, 0, CORNER_LARGE), ZIndex = card.ZIndex + 1,
+            }, bar)
+            new("Frame", { -- thin line under the bar
+                BackgroundColor3 = lightUi and Color3.fromRGB(200, 204, 214) or Color3.fromRGB(62, 62, 68), BorderSizePixel = 0,
+                Position = UDim2.new(0, 0, 1, -1), Size = UDim2.new(1, 0, 0, 1), ZIndex = card.ZIndex + 2,
+            }, bar)
             new("TextLabel", {
                 BackgroundTransparency = 1, Text = tostring(infoButton:GetAttribute("DetailTitle") or ""), TextColor3 = theme.Text,
                 Font = Enum.Font.GothamBold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-                Size = UDim2.new(1, -70, 1, 0), ZIndex = card.ZIndex + 2,
-            }, head)
+                Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -84, 1, 0), ZIndex = card.ZIndex + 3,
+            }, bar)
             local closeButton = new("TextButton", {
                 Name = "Close", AutoButtonColor = false, Text = "Close", TextColor3 = theme.Text, Font = Enum.Font.GothamMedium, TextSize = 11,
-                BackgroundColor3 = elementBox, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
-                Size = UDim2.fromOffset(58, 22), ZIndex = card.ZIndex + 3,
-            }, head)
+                BackgroundColor3 = elementBox, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -5, 0.5, 0),
+                Size = UDim2.fromOffset(58, 22), ZIndex = card.ZIndex + 4,
+            }, bar)
             window._StyleButton(closeButton)
+            -- the description text under the bar
+            local bodyHolder = new("Frame", {
+                BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+                LayoutOrder = 2, ZIndex = card.ZIndex + 1,
+            }, card)
+            new("UIPadding", {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 12)}, bodyHolder)
             new("TextLabel", {
                 Name = "Body", BackgroundTransparency = 1, Text = tostring(infoButton:GetAttribute("Detail") or ""),
-                TextColor3 = lightUi and theme.Text or Color3.fromRGB(190, 190, 198), Font = Enum.Font.Gotham, TextSize = 11,
+                TextColor3 = lightUi and theme.Text or Color3.fromRGB(196, 196, 204), Font = Enum.Font.Gotham, TextSize = 12,
                 TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-                Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2, ZIndex = card.ZIndex + 2,
-            }, card)
+                Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = card.ZIndex + 2,
+            }, bodyHolder)
             closeButton.MouseButton1Click:Connect(closeInfo)
             local pop = addScale(card, 0.96)
             tween(pop, 0.22, {Scale = 1}, Enum.EasingStyle.Quint)
