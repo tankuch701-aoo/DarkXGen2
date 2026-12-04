@@ -1,5 +1,5 @@
 local DarkyX = {}
-DarkyX.Version = "gen2-rework4+header-light+info-dropdown-fit+square-float+new-logo"
+DarkyX.Version = "gen2-rework5+inline-description+header-logo+popup-after-loading"
 DarkyX.Debug = false -- true = print DarkyX messages to the console (off by default so nothing is written to the output log)
 
 local Players = game:GetService("Players")
@@ -919,6 +919,9 @@ local function playLoadingSequence(parent, theme, opts)
     function seq.OnDone(fn)
         if seq.Done then task.defer(fn) else table.insert(seq.Callbacks, fn) end
     end
+    root.AncestryChanged:Connect(function() -- the interface was destroyed while the title played: still finish (releases the held popups)
+        if root.Parent == nil then finish() end
+    end)
 
     -- the title: one label per letter
     local titleRow = new("Frame", {
@@ -1749,12 +1752,42 @@ local function buildSimpleNotification(notification, themeOverride)
 end
 
 -- Public entry: runs protected. An error while building can never reach (and break) the script that called Notify.
+-- Gen 2: while a LoadingTitle plays, popups are HELD. They show right when it is ready (together with the UI / floating button).
+DarkyX._NotifyHolds = 0
+DarkyX._NotifyQueue = {}
+function DarkyX._HoldNotifications()
+    DarkyX._NotifyHolds = DarkyX._NotifyHolds + 1
+end
+function DarkyX._ReleaseNotifications()
+    DarkyX._NotifyHolds = math.max(DarkyX._NotifyHolds - 1, 0)
+    if DarkyX._NotifyHolds > 0 then return end
+    local queue = DarkyX._NotifyQueue
+    DarkyX._NotifyQueue = {}
+    for _, item in ipairs(queue) do
+        if not item.Stub.Cancelled then
+            item.Stub.Real = DarkyX:Notify(item.Notification, item.Theme)
+        end
+    end
+end
+
 function DarkyX:Notify(notification, themeOverride)
     if type(self) == "table" and self ~= DarkyX and notification == nil then
         notification, self = self, DarkyX -- called with a dot: DarkyX.Notify({...})
     end
     if type(notification) ~= "table" then notification = {content = notification} end
     notification = ci(notification)
+
+    if DarkyX._NotifyHolds > 0 then
+        -- the LoadingTitle is still playing: keep the popup for later (the returned profile still works: Dismiss() cancels it)
+        local stub = {Title = tostring(notification.title or notification.Title or ""), Content = tostring(notification.content or notification.Content or ""), Closed = false, Clicked = false}
+        function stub.Dismiss()
+            stub.Cancelled = true
+            if stub.Real and stub.Real.Dismiss then pcall(stub.Real.Dismiss) end
+        end
+        stub.Destroy = stub.Dismiss
+        table.insert(DarkyX._NotifyQueue, {Notification = notification, Theme = themeOverride, Stub = stub})
+        return stub
+    end
 
     local state = {}
     local ok, result = xpcall(buildNotification, debug.traceback, state, notification, themeOverride)
@@ -2766,6 +2799,15 @@ local function createWindowImpl(self, config)
             icon = loadingIconValue, skippable = window._Skip == true,
         })
         loaderTitle = loaderSeq.Root
+        DarkyX._HoldNotifications()
+        local released = false
+        local function releaseOnce()
+            if released then return end
+            released = true
+            DarkyX._ReleaseNotifications()
+        end
+        loaderSeq.OnDone(releaseOnce)
+        task.delay(20, releaseOnce) -- safety: popups can never stay held
     end
 
     local main = new("Frame", {
@@ -2978,26 +3020,25 @@ local function createWindowImpl(self, config)
                 NumberSequenceKeypoint.new(0.88, 0.35), NumberSequenceKeypoint.new(1, 1),
             }),
         }, headerLine)
-        -- NEW logo: config.Image (lucide name, asset id or rbxassetid://) in a small button-style badge
-        local badge = new("Frame", {
-            Name = "Logo", BackgroundColor3 = elementBox, BorderSizePixel = 0,
-            Position = UDim2.fromOffset(14, 13), Size = UDim2.fromOffset(30, 30), ZIndex = 12,
-        }, topBar)
-        window._StyleButton(badge)
+        -- NEW logo: config.Image (lucide name, asset id or rbxassetid://). NO box around it, and a bigger icon (34 px).
+        -- If the icon cannot be loaded, the new DarkyX logo is used (never an empty spot).
         local logoValue = config.Image
         if isBlankAsset(logoValue) then logoValue = config.Icon end
-        local logo = (not isBlankAsset(logoValue)) and makeIcon(badge, logoValue, 18, Color3.new(1, 1, 1), 14) or nil
+        local LOGO = 34
+        local logo = (not isBlankAsset(logoValue)) and makeIcon(topBar, logoValue, LOGO, Color3.new(1, 1, 1), 14) or nil
+        if not logo then logo = makeIcon(topBar, DEFAULT_LOADING_ICON, LOGO, Color3.new(1, 1, 1), 14) end
         if logo then
-            logo.AnchorPoint = Vector2.new(0.5, 0.5)
-            logo.Position = UDim2.fromScale(0.5, 0.5)
+            logo.Name = "Logo"
+            logo.AnchorPoint = Vector2.new(0, 0.5)
+            logo.Position = UDim2.fromOffset(14, 29)
         else
             new("TextLabel", {
-                BackgroundTransparency = 1, Text = string.upper(string.sub(tostring(config.name or "D"), 1, 1)),
-                TextColor3 = theme.Text, Font = Enum.Font.GothamBold, TextSize = 15,
-                Size = UDim2.fromScale(1, 1), ZIndex = 14,
-            }, badge)
+                Name = "Logo", BackgroundTransparency = 1, Text = string.upper(string.sub(tostring(config.name or "D"), 1, 1)),
+                TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 26,
+                Position = UDim2.fromOffset(14, 12), Size = UDim2.fromOffset(LOGO, LOGO), ZIndex = 14,
+            }, topBar)
         end
-        titleWrap.Position = UDim2.fromOffset(54, 8)
+        titleWrap.Position = UDim2.fromOffset(58, 8)
     end
     -- the title shrinks with the window and never runs into the buttons on the right (window._HeaderReserve px reserved)
     titleWrap.Size = UDim2.new(1, -(titleWrap.Position.X.Offset + window._HeaderReserve), 0, 42)
@@ -4097,7 +4138,8 @@ local function createWindowImpl(self, config)
     floating.MouseButton1Down:Connect(playFloatingShine)
     -- ONLY the icon / image, centered in the square (about 56% of the button: 27 px on the default 48 px button)
     local floatingIconSize = math.floor(math.min(floatingWidth, floatingHeight) * 0.56)
-    local floatingIcon = makeIcon(floating, (not isBlankAsset(config.floatingIcon) and config.floatingIcon) or (not isBlankAsset(config.Image) and config.Image) or "panel-top", floatingIconSize, Color3.new(1, 1, 1), 123)
+    local floatingIcon = makeIcon(floating, (not isBlankAsset(config.floatingIcon) and config.floatingIcon) or (not isBlankAsset(config.Image) and config.Image) or DEFAULT_LOADING_ICON, floatingIconSize, Color3.new(1, 1, 1), 123)
+    if not floatingIcon then floatingIcon = makeIcon(floating, DEFAULT_LOADING_ICON, floatingIconSize, Color3.new(1, 1, 1), 123) end -- the icon could not load: the new logo
     if floatingIcon then
         floatingIcon.AnchorPoint = Vector2.new(0.5, 0.5)
         floatingIcon.Position = UDim2.fromScale(0.5, 0.5)
@@ -5773,6 +5815,7 @@ local function createWindowImpl(self, config)
     end
 
     searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+        if window._CloseInfo then window._CloseInfo() end
         if searchUi.Open then filterCurrentTabSearch(searchBox.Text) end
     end)
 
@@ -5984,129 +6027,95 @@ local function createWindowImpl(self, config)
     end
 
     -- ---------------------------------------------------------------
-    -- DESCRIPTION DROPDOWN (Gen 2): tap an element's small info button -> a dropdown with the whole Description opens.
-    --   * the CLOSE button is always at the top right of the dropdown (tap outside / tap the info button again also close it)
-    --   * it always fits inside the window: under the button, or above it when the element is at the bottom of the window
-    --   * a long Description scrolls inside the dropdown
+    -- DESCRIPTION DROPDOWN (Gen 2): tap an element's small info button -> a card with the whole Description opens
+    -- RIGHT UNDER THAT ELEMENT, inside the page. So its position is always correct and it scrolls with the page (a long
+    -- Description just makes the page longer). The card has a Close button at the top right; tapping the info button again,
+    -- or opening another description, closes it too.
     -- (own block: keeps the locals out of the 200-locals limit of this big function)
     -- ---------------------------------------------------------------
     do
-        local PAD, HEAD_H, SIDE = 12, 24, 8
-        local catcher = new("TextButton", {
-            Name = "InfoCatcher", AutoButtonColor = false, Text = "", BackgroundTransparency = 1,
-            Size = UDim2.fromScale(1, 1), ZIndex = 68, Visible = false,
-        }, main)
-        local box = new("Frame", {
-            Name = "InfoDropdown", BackgroundColor3 = lightUi and theme.Panel or Color3.fromRGB(20, 20, 23), BorderSizePixel = 0,
-            Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(250, 100), ZIndex = 70, Visible = false,
-        }, main)
-        window._StyleButton(box, UDim.new(0, CORNER_LARGE))
-        local boxScale = addScale(box, 1)
-        local heading = new("TextLabel", {
-            BackgroundTransparency = 1, Text = "", TextColor3 = theme.Text, Font = Enum.Font.GothamBold, TextSize = 12,
-            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-            Position = UDim2.fromOffset(PAD, SIDE), Size = UDim2.new(1, -(PAD + 76), 0, HEAD_H), ZIndex = 72,
-        }, box)
-        local closeButton = new("TextButton", {
-            Name = "Close", AutoButtonColor = false, Text = "Close", TextColor3 = theme.Text, Font = Enum.Font.GothamMedium, TextSize = 11,
-            BackgroundColor3 = elementBox, AnchorPoint = Vector2.new(1, 0),
-            Position = UDim2.new(1, -SIDE, 0, SIDE), Size = UDim2.fromOffset(58, HEAD_H), ZIndex = 74,
-        }, box)
-        window._StyleButton(closeButton)
-        local divider = new("Frame", {
-            BackgroundColor3 = lightUi and Color3.fromRGB(200, 204, 214) or Color3.fromRGB(58, 58, 64), BackgroundTransparency = 0.4,
-            BorderSizePixel = 0, Position = UDim2.fromOffset(PAD, SIDE + HEAD_H + 5), Size = UDim2.new(1, -PAD * 2, 0, 1), ZIndex = 72,
-        }, box)
-        local scroller = new("ScrollingFrame", {
-            BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
-            ScrollBarImageColor3 = lightUi and Color3.fromRGB(150, 154, 166) or Color3.fromRGB(110, 110, 118),
-            ScrollingDirection = Enum.ScrollingDirection.Y, CanvasSize = UDim2.new(),
-            Position = UDim2.fromOffset(PAD, SIDE + HEAD_H + 11), Size = UDim2.new(1, -PAD * 2, 0, 40), ZIndex = 72,
-        }, box)
-        local body = new("TextLabel", {
-            BackgroundTransparency = 1, Text = "", TextColor3 = lightUi and theme.Text or Color3.fromRGB(190, 190, 198), Font = Enum.Font.Gotham, TextSize = 11,
-            TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-            Size = UDim2.new(1, -8, 0, 20), ZIndex = 73,
-        }, scroller)
+        local current -- {Button, Card, Shifted = {{Object, Order}, ...}}
 
-        local currentButton, scrollWatch
-        local token = 0
         local function closeInfo()
-            if not currentButton then return end
-            currentButton = nil
-            token += 1
-            local mine = token
-            if scrollWatch then scrollWatch:Disconnect(); scrollWatch = nil end
-            catcher.Visible = false
-            tween(boxScale, 0.14, {Scale = 0.94}, Enum.EasingStyle.Quint)
-            task.delay(0.15, function()
-                if mine == token and box.Parent then box.Visible = false end
-            end)
+            local c = current
+            if not c then return end
+            current = nil
+            for _, record in ipairs(c.Shifted) do -- put the elements below back to their own order
+                if record.Object.Parent then record.Object.LayoutOrder = record.Order end
+            end
+            if c.Card and c.Card.Parent then c.Card:Destroy() end
         end
         window._CloseInfo = closeInfo
 
         local function openInfo(infoButton)
-            if currentButton == infoButton then closeInfo() return end -- tap again = close
-            if window._CloseTabMenu then window._CloseTabMenu() end
-            local fresh = currentButton == nil
-            currentButton = infoButton
-            token += 1
-            if scrollWatch then scrollWatch:Disconnect(); scrollWatch = nil end
-            local text = tostring(infoButton:GetAttribute("Detail") or "")
-            heading.Text = tostring(infoButton:GetAttribute("DetailTitle") or "")
-            body.Text = text
+            if current and current.Button == infoButton then closeInfo() return end -- tap again = close
+            closeInfo()
+            -- the element = the child of the page list that holds this button
+            local root = infoButton.Parent
+            while root and root.Parent and not root.Parent:FindFirstChildOfClass("UIListLayout") do root = root.Parent end
+            if not root or not root.Parent then return end
+            local list = root.Parent
+            local order = root.LayoutOrder
 
-            local scale = math.max(mainScale.Scale, 0.01)
-            local boxWidth = math.min(260, windowWidth - 20)
-            local textWidth = boxWidth - PAD * 2 - 8
-            local okSize, measured = pcall(function()
-                return TextService:GetTextSize(text, 11, Enum.Font.Gotham, Vector2.new(textWidth, 10000))
+            -- make room right after the element: everything below moves down by one place (restored when it closes)
+            local shifted = {}
+            for _, sibling in ipairs(list:GetChildren()) do
+                if sibling ~= root and sibling:IsA("GuiObject") and sibling.LayoutOrder > order then
+                    table.insert(shifted, {Object = sibling, Order = sibling.LayoutOrder})
+                    sibling.LayoutOrder = sibling.LayoutOrder + 1
+                end
+            end
+
+            local card = new("Frame", {
+                Name = "InfoCard", BackgroundColor3 = lightUi and theme.Panel or Color3.fromRGB(22, 22, 25), BorderSizePixel = 0,
+                Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+                LayoutOrder = order + 1, ZIndex = math.max(root.ZIndex, 8),
+            }, list)
+            window._StyleButton(card, UDim.new(0, CORNER_LARGE))
+            new("UIPadding", {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 10)}, card)
+            new("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, card)
+            local head = new("Frame", {BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = 1, ZIndex = card.ZIndex + 1}, card)
+            new("TextLabel", {
+                BackgroundTransparency = 1, Text = tostring(infoButton:GetAttribute("DetailTitle") or ""), TextColor3 = theme.Text,
+                Font = Enum.Font.GothamBold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+                Size = UDim2.new(1, -70, 1, 0), ZIndex = card.ZIndex + 2,
+            }, head)
+            local closeButton = new("TextButton", {
+                Name = "Close", AutoButtonColor = false, Text = "Close", TextColor3 = theme.Text, Font = Enum.Font.GothamMedium, TextSize = 11,
+                BackgroundColor3 = elementBox, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+                Size = UDim2.fromOffset(58, 22), ZIndex = card.ZIndex + 3,
+            }, head)
+            window._StyleButton(closeButton)
+            new("TextLabel", {
+                Name = "Body", BackgroundTransparency = 1, Text = tostring(infoButton:GetAttribute("Detail") or ""),
+                TextColor3 = lightUi and theme.Text or Color3.fromRGB(190, 190, 198), Font = Enum.Font.Gotham, TextSize = 11,
+                TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+                Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2, ZIndex = card.ZIndex + 2,
+            }, card)
+            closeButton.MouseButton1Click:Connect(closeInfo)
+            local pop = addScale(card, 0.96)
+            tween(pop, 0.22, {Scale = 1}, Enum.EasingStyle.Quint)
+
+            current = {Button = infoButton, Card = card, Shifted = shifted}
+
+            -- bring the whole card into view (the page scrolls; the element itself never scrolls out of view)
+            task.delay(0.1, function()
+                if not card.Parent then return end
+                local scroller = card:FindFirstAncestorOfClass("ScrollingFrame")
+                if not scroller then return end
+                local viewHeight = scroller.AbsoluteWindowSize.Y
+                local cardTop = card.AbsolutePosition.Y - scroller.AbsolutePosition.Y
+                local overflow = cardTop + card.AbsoluteSize.Y - viewHeight + 10
+                if overflow > 0 then
+                    local rootTop = root.AbsolutePosition.Y - scroller.AbsolutePosition.Y
+                    local delta = math.min(overflow, math.max(rootTop - 4, 0)) / math.max(mainScale.Scale, 0.01)
+                    if delta > 0 then
+                        tween(scroller, 0.3, {CanvasPosition = Vector2.new(scroller.CanvasPosition.X, scroller.CanvasPosition.Y + delta)}, Enum.EasingStyle.Quint)
+                    end
+                end
             end)
-            local textHeight = math.max(16, okSize and math.ceil(measured.Y) + 4 or 40)
-
-            -- where does it fit? under the button, above it, or (if neither has room) on the bigger side with a scrolling text
-            local rel = (infoButton.AbsolutePosition - main.AbsolutePosition) / scale
-            local belowY = rel.Y + infoButton.AbsoluteSize.Y / scale + 6
-            local spaceBelow = windowHeight - belowY - 8
-            local spaceAbove = rel.Y - 6 - 8
-            local chrome = SIDE + HEAD_H + 11 + 12 -- everything except the text
-            local wanted = chrome + textHeight
-            local y, bodyHeight
-            if wanted <= spaceBelow then
-                y, bodyHeight = belowY, textHeight
-            elseif wanted <= spaceAbove then
-                y, bodyHeight = rel.Y - 6 - wanted, textHeight
-            elseif spaceBelow >= spaceAbove then
-                bodyHeight = math.max(32, spaceBelow - chrome)
-                y = belowY
-            else
-                bodyHeight = math.max(32, spaceAbove - chrome)
-                y = rel.Y - 6 - (chrome + bodyHeight)
-            end
-            bodyHeight = math.min(bodyHeight, 230)
-            local totalHeight = chrome + bodyHeight
-            y = math.clamp(y, 8, math.max(8, windowHeight - totalHeight - 8)) -- never outside the window
-
-            box.Size = UDim2.fromOffset(boxWidth, totalHeight)
-            scroller.Size = UDim2.new(1, -PAD * 2, 0, bodyHeight)
-            scroller.CanvasSize = UDim2.fromOffset(0, textHeight)
-            scroller.CanvasPosition = Vector2.new(0, 0)
-            body.Size = UDim2.new(1, -8, 0, textHeight)
-            box.Position = UDim2.fromOffset(math.clamp(rel.X - 8, 10, math.max(10, windowWidth - boxWidth - 10)), y)
-            box.Visible = true
-            catcher.Visible = true
-            if fresh then boxScale.Scale = 0.94 end
-            tween(boxScale, 0.2, {Scale = 1}, Enum.EasingStyle.Quint)
-
-            -- the dropdown is fixed on the window: scrolling the PAGE closes it
-            local pageScroller = infoButton:FindFirstAncestorOfClass("ScrollingFrame")
-            if pageScroller then
-                scrollWatch = pageScroller:GetPropertyChangedSignal("CanvasPosition"):Connect(closeInfo)
-            end
         end
         infoHandlers[screenGui] = openInfo
-        catcher.MouseButton1Click:Connect(closeInfo)
-        closeButton.MouseButton1Click:Connect(closeInfo)
         main:GetPropertyChangedSignal("Visible"):Connect(function() if not main.Visible then closeInfo() end end)
     end
 
@@ -10367,8 +10376,10 @@ function DarkyX:CreatekeySystem(config)
                 icon = (settings.LoadingIcon ~= nil) and settings.LoadingIcon or settings.loadingIcon,
             })
             local finished = false
+            DarkyX._HoldNotifications()
             sequence.OnDone(function() finished = true end)
             while not finished do task.wait(0.05) end
+            DarkyX._ReleaseNotifications()
             -- remember it: CreateWindow (called after the key is accepted) must NOT play the LoadingTitle again
             DarkyX._LoadingTitlePlayed = true
         end
