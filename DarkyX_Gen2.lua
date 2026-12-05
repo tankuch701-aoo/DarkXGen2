@@ -1,5 +1,5 @@
 local DarkyX = {}
-DarkyX.Version = "gen2-rework6+description-bar+3d-header+old-logo"
+DarkyX.Version = "gen2-rework7+section-boxes+fitted-description"
 DarkyX.Debug = false -- true = print DarkyX messages to the console (off by default so nothing is written to the output log)
 
 local Players = game:GetService("Players")
@@ -6090,18 +6090,34 @@ local function createWindowImpl(self, config)
                 end
             end
 
+            local text = tostring(infoButton:GetAttribute("Detail") or "")
+            local accentColor = isDefaultTheme and (theme.Success or Color3.fromRGB(24, 128, 78)) or theme.Accent
+
+            -- the card is EXACTLY as tall as its text (measured, not guessed): a short description = a short card
+            local BAR_H, TEXT_X = 30, 24
+            local scale = math.max(mainScale.Scale, 0.01)
+            local listWidth = root.AbsoluteSize.X / scale
+            if listWidth < 80 then listWidth = windowWidth - 40 end
+            local textWidth = math.max(listWidth - TEXT_X - 14, 40)
+            local okSize, measured = pcall(function()
+                return TextService:GetTextSize(text, 12, Enum.Font.Gotham, Vector2.new(textWidth, 10000))
+            end)
+            local textHeight = math.max(14, okSize and (math.ceil(measured.Y) + 1) or 16)
+            local bodyHeight = 10 + textHeight + 12
+            local fullHeight = BAR_H + bodyHeight
+
             local card = new("Frame", {
                 Name = "InfoCard", BackgroundColor3 = lightUi and theme.Panel or Color3.fromRGB(22, 22, 25), BorderSizePixel = 0,
-                Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+                ClipsDescendants = true, Size = UDim2.new(1, 0, 0, BAR_H), -- opens downward to fullHeight
                 LayoutOrder = order + 1, ZIndex = math.max(root.ZIndex, 8),
             }, list)
             window._StyleButton(card, UDim.new(0, CORNER_LARGE))
-            new("UIListLayout", {Padding = UDim.new(0, 0), SortOrder = Enum.SortOrder.LayoutOrder}, card)
-            -- the BAR: flush with the top edge of the card (title on the left, Close on the right)
+
+            -- the BAR: flush with the top edge of the card (accent dot + title on the left, Close on the right)
             local barColor = lightUi and theme.Panel2 or Color3.fromRGB(33, 33, 37)
             local bar = new("Frame", {
                 Name = "Bar", BackgroundColor3 = barColor, BorderSizePixel = 0,
-                Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 1, ZIndex = card.ZIndex + 1,
+                Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, BAR_H), ZIndex = card.ZIndex + 1,
             }, card)
             corner(bar, UDim.new(0, CORNER_LARGE))
             new("Frame", { -- squares off the lower corners of the bar
@@ -6112,10 +6128,15 @@ local function createWindowImpl(self, config)
                 BackgroundColor3 = lightUi and Color3.fromRGB(200, 204, 214) or Color3.fromRGB(62, 62, 68), BorderSizePixel = 0,
                 Position = UDim2.new(0, 0, 1, -1), Size = UDim2.new(1, 0, 0, 1), ZIndex = card.ZIndex + 2,
             }, bar)
+            local dot = new("Frame", {
+                BackgroundColor3 = accentColor, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5),
+                Position = UDim2.new(0, 12, 0.5, 0), Size = UDim2.fromOffset(6, 6), ZIndex = card.ZIndex + 3,
+            }, bar)
+            corner(dot, UDim.new(1, 0))
             new("TextLabel", {
                 BackgroundTransparency = 1, Text = tostring(infoButton:GetAttribute("DetailTitle") or ""), TextColor3 = theme.Text,
                 Font = Enum.Font.GothamBold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-                Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -84, 1, 0), ZIndex = card.ZIndex + 3,
+                Position = UDim2.fromOffset(TEXT_X, 0), Size = UDim2.new(1, -(TEXT_X + 70), 1, 0), ZIndex = card.ZIndex + 3,
             }, bar)
             local closeButton = new("TextButton", {
                 Name = "Close", AutoButtonColor = false, Text = "Close", TextColor3 = theme.Text, Font = Enum.Font.GothamMedium, TextSize = 11,
@@ -6123,26 +6144,30 @@ local function createWindowImpl(self, config)
                 Size = UDim2.fromOffset(58, 22), ZIndex = card.ZIndex + 4,
             }, bar)
             window._StyleButton(closeButton)
-            -- the description text under the bar
+
+            -- the description: a thin accent line on the left, the text next to it
             local bodyHolder = new("Frame", {
-                BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-                LayoutOrder = 2, ZIndex = card.ZIndex + 1,
+                Name = "BodyHolder", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, BAR_H),
+                Size = UDim2.new(1, 0, 0, bodyHeight), ZIndex = card.ZIndex + 1,
             }, card)
-            new("UIPadding", {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 12)}, bodyHolder)
+            local accentLine = new("Frame", {
+                Name = "AccentLine", BackgroundColor3 = accentColor, BackgroundTransparency = 0.15, BorderSizePixel = 0,
+                Position = UDim2.fromOffset(13, 10), Size = UDim2.fromOffset(2, textHeight), ZIndex = card.ZIndex + 2,
+            }, bodyHolder)
+            corner(accentLine, UDim.new(0, 1))
             new("TextLabel", {
-                Name = "Body", BackgroundTransparency = 1, Text = tostring(infoButton:GetAttribute("Detail") or ""),
-                TextColor3 = lightUi and theme.Text or Color3.fromRGB(196, 196, 204), Font = Enum.Font.Gotham, TextSize = 12,
+                Name = "Body", BackgroundTransparency = 1, Text = text,
+                TextColor3 = lightUi and theme.Text or Color3.fromRGB(198, 198, 206), Font = Enum.Font.Gotham, TextSize = 12,
                 TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-                Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = card.ZIndex + 2,
+                Position = UDim2.fromOffset(TEXT_X, 10), Size = UDim2.new(1, -(TEXT_X + 14), 0, textHeight), ZIndex = card.ZIndex + 2,
             }, bodyHolder)
             closeButton.MouseButton1Click:Connect(closeInfo)
-            local pop = addScale(card, 0.96)
-            tween(pop, 0.22, {Scale = 1}, Enum.EasingStyle.Quint)
+            tween(card, 0.3, {Size = UDim2.new(1, 0, 0, fullHeight)}, Enum.EasingStyle.Quint) -- drops open
 
             current = {Button = infoButton, Card = card, Shifted = shifted}
 
             -- bring the whole card into view (the page scrolls; the element itself never scrolls out of view)
-            task.delay(0.1, function()
+            task.delay(0.34, function() -- (after the card finished opening)
                 if not card.Parent then return end
                 local scroller = card:FindFirstAncestorOfClass("ScrollingFrame")
                 if not scroller then return end
@@ -6641,24 +6666,39 @@ local function createWindowImpl(self, config)
                 end
             end
             local hasDescription = sectionConfig.description and tostring(sectionConfig.description) ~= ""
+            -- Gen 2: a Section is a BOX with the new light white effect (the same style as the buttons): lit border,
+            -- glass sheen and a soft top light, with a small accent bar on the left.
+            local sectionHeight = hasDescription and 54 or 36
             local holder = new("Frame", {
-                BackgroundTransparency = 1,
-                Size = UDim2.new(1, 0, 0, hasDescription and 52 or 34),
-                LayoutOrder = tab.Order,
-                ZIndex = 9,
+                Name = "SectionBox", BackgroundColor3 = elementBox, BackgroundTransparency = 0, BorderSizePixel = 0,
+                Size = UDim2.new(1, 0, 0, sectionHeight), LayoutOrder = tab.Order, ZIndex = 9,
             }, tab.Page)
-            local sectionIcon = makeIcon(holder, sectionConfig.icon, 15, lightUi and theme.Text or Color3.new(1, 1, 1), 11) -- Gen 2: sections are white, no theme colour
-            local left = 11
-            if sectionIcon then sectionIcon.Position = UDim2.fromOffset(11, 5); left = 32 end
+            window._StyleButton(holder)
+            local titleY = hasDescription and 8 or 0
+            local titleH = hasDescription and 20 or sectionHeight
+            local accentBar = new("Frame", {
+                Name = "Accent", BackgroundColor3 = isDefaultTheme and (theme.Success or Color3.fromRGB(24, 128, 78)) or theme.Accent,
+                BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0, titleY + titleH / 2),
+                Size = UDim2.fromOffset(3, 14), ZIndex = 11,
+            }, holder)
+            corner(accentBar, UDim.new(0, 2))
+            local sectionIcon = makeIcon(holder, sectionConfig.icon, 16, lightUi and theme.Text or Color3.new(1, 1, 1), 11) -- Gen 2: sections are white, no theme colour
+            local left = 22
+            if sectionIcon then
+                sectionIcon.AnchorPoint = Vector2.new(0, 0.5)
+                sectionIcon.Position = UDim2.new(0, 22, 0, titleY + titleH / 2)
+                left = 44
+            end
             new("TextLabel", {
                 BackgroundTransparency = 1,
                 Text = tostring(sectionConfig.name or "Section"),
                 TextColor3 = theme.Text,
                 Font = Enum.Font.GothamBold,
-                TextSize = 12,
+                TextSize = 13,
                 TextXAlignment = Enum.TextXAlignment.Left,
-                Position = UDim2.fromOffset(left, 2),
-                Size = UDim2.new(1, -left, 0, 20),
+                TextTruncate = Enum.TextTruncate.AtEnd,
+                Position = UDim2.fromOffset(left, titleY),
+                Size = UDim2.new(1, -(left + 10), 0, titleH),
                 ZIndex = 10,
             }, holder)
             if hasDescription then
@@ -6670,8 +6710,8 @@ local function createWindowImpl(self, config)
                     TextSize = 10,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextTruncate = Enum.TextTruncate.AtEnd,
-                    Position = UDim2.fromOffset(left, 22),
-                    Size = UDim2.new(1, -left, 0, 18),
+                    Position = UDim2.fromOffset(left, 29),
+                    Size = UDim2.new(1, -(left + 10), 0, 16),
                     ZIndex = 10,
                 }, holder)
             end
