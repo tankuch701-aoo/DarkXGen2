@@ -1,5 +1,5 @@
 local DarkyX = {}
-DarkyX.Version = "gen2-rework7+section-boxes+fitted-description"
+DarkyX.Version = "gen2-rework8+green-select+header-popups+square-input-tags"
 DarkyX.Debug = false -- true = print DarkyX messages to the console (off by default so nothing is written to the output log)
 
 local Players = game:GetService("Players")
@@ -1805,6 +1805,74 @@ end
 DarkyX.Notification = DarkyX.Notify
 
 -- ---------------------------------------------------------------------
+-- GEN 2 SHARED LOOK for popup / Delete UI popup / key system:
+--   * headerAccent(theme): GREEN on the Default theme, the theme's own accent (Accent) on every other theme
+--   * litBorder(object):   the new button border (bright on top, fading down)
+--   * makeHeaderBar(...):  the 3D header bar (gradient + soft white light + gloss + bright top edge + dark bottom edge)
+-- ---------------------------------------------------------------------
+local DEFAULT_GREEN = Color3.fromRGB(24, 128, 78)
+local function headerAccent(theme)
+    if theme == Themes.default then return DEFAULT_GREEN end
+    return theme.Accent or DEFAULT_GREEN
+end
+
+local function litBorder(object, lightUi)
+    local line = stroke(object, lightUi and Color3.fromRGB(208, 210, 217) or Color3.fromRGB(150, 150, 156), 0, 1)
+    new("UIGradient", {
+        Name = "EdgeGradient", Rotation = 90,
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, lightUi and 0.05 or 0.35),
+            NumberSequenceKeypoint.new(0.5, lightUi and 0.2 or 0.68),
+            NumberSequenceKeypoint.new(1, lightUi and 0.3 or 0.84),
+        }),
+    }, line)
+    return line
+end
+
+local function makeHeaderBar(parent, height, z, theme, lightUi, withEffect)
+    local base = headerAccent(theme)
+    local top = base:Lerp(Color3.new(1, 1, 1), 0.18)
+    local bottom = base:Lerp(Color3.new(0, 0, 0), 0.3)
+    local bar = new("Frame", {
+        Name = "HeaderBar", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, -- (white: the gradient gives the exact colours)
+        Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, height), ZIndex = z,
+    }, parent)
+    new("UIGradient", {
+        Rotation = 90, Color = ColorSequence.new({ColorSequenceKeypoint.new(0, top), ColorSequenceKeypoint.new(1, bottom)}),
+    }, bar)
+    if withEffect ~= false then
+        local light = new("Frame", { -- the light white effect
+            Name = "TopLight", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Active = false,
+            Size = UDim2.fromScale(1, 1), ZIndex = z + 1,
+        }, bar)
+        new("UIGradient", {
+            Rotation = 90,
+            Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.8), NumberSequenceKeypoint.new(0.65, 1), NumberSequenceKeypoint.new(1, 1)}),
+        }, light)
+        local gloss = new("Frame", {
+            Name = "Gloss", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Active = false,
+            Size = UDim2.new(1, 0, 0.5, 0), ZIndex = z + 1,
+        }, bar)
+        new("UIGradient", {Rotation = 90, Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.86), NumberSequenceKeypoint.new(1, 1)})}, gloss)
+        local shine = new("Frame", {
+            Name = "Shine", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Active = false,
+            Position = UDim2.fromOffset(0, 1), Size = UDim2.new(1, 0, 0, 1), ZIndex = z + 2,
+        }, bar)
+        new("UIGradient", {
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.12, 0.45),
+                NumberSequenceKeypoint.new(0.88, 0.45), NumberSequenceKeypoint.new(1, 1),
+            }),
+        }, shine)
+    end
+    new("Frame", { -- dark bottom edge (bevel)
+        Name = "EdgeDark", BackgroundColor3 = base:Lerp(Color3.new(0, 0, 0), 0.62), BorderSizePixel = 0,
+        Position = UDim2.new(0, 0, 1, -2), Size = UDim2.new(1, 0, 0, 2), ZIndex = z + 1,
+    }, bar)
+    return bar
+end
+
+-- ---------------------------------------------------------------------
 -- Popups: independent of the window, like notifications. DarkyX:CreatePopup({...}) / window:CreatePopup({...})
 -- They load in their OWN layer (shown even before the window has loaded, while it is minimized or behind the key
 -- system), centered on the screen, with the same glass card + light soft white effect as the "Delete UI Library?" popup,
@@ -1952,7 +2020,8 @@ local function buildPopup(state, config, themeOverride, effectEnabled)
             bodyHeight = game:GetService("TextService"):GetTextSize(bodyText, 10, Enum.Font.Gotham, Vector2.new(cardWidth - 36, 1000)).Y + 4
         end)
     end
-    local cardHeight = 14 + 24 + 8 + bodyHeight + 18 + 32 + 16
+    local HEAD = 38 -- the header bar (green on the Default theme, the theme accent on the others)
+    local cardHeight = HEAD + 12 + bodyHeight + 16 + 32 + 16
 
     -- each popup that is open at the same time sits a little lower / to the right, so none hides another
     local stackIndex = 0
@@ -1967,7 +2036,7 @@ local function buildPopup(state, config, themeOverride, effectEnabled)
         GroupTransparency = 1,
         Active = true, -- clicks on the card never reach what is behind it
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, offset, 0.5, offset),
+        Position = UDim2.new(0.5, offset, 0.5, offset + 16), -- slides up into place while it fades in
         Size = UDim2.fromOffset(cardWidth, cardHeight),
         ZIndex = Z,
     }, layer)
@@ -1996,20 +2065,21 @@ local function buildPopup(state, config, themeOverride, effectEnabled)
     end
     local cardScale = addScale(card, 0.86)
 
+    makeHeaderBar(card, HEAD, Z + 2, theme, lightUi, fxEnabled)
     local iconName = pick(config, "icon", "Icon")
-    local popupIcon = iconName ~= false and makeIcon(card, tostring(iconName or "info"), 18, theme.Text, Z + 3) or nil
-    if popupIcon then popupIcon.Position = UDim2.fromOffset(18, 17) end
+    local popupIcon = iconName ~= false and makeIcon(card, tostring(iconName or "info"), 18, Color3.new(1, 1, 1), Z + 5) or nil
+    if popupIcon then popupIcon.Position = UDim2.fromOffset(14, (HEAD - 18) / 2) end
     new("TextLabel", {
         BackgroundTransparency = 1,
         Text = titleText,
-        TextColor3 = theme.Text,
+        TextColor3 = Color3.new(1, 1, 1),
         Font = Enum.Font.GothamBold,
         TextSize = 13,
         TextTruncate = Enum.TextTruncate.AtEnd,
         TextXAlignment = Enum.TextXAlignment.Left,
-        Position = UDim2.fromOffset(popupIcon and 44 or 18, 14),
-        Size = UDim2.new(1, -(popupIcon and 62 or 36), 0, 24),
-        ZIndex = Z + 3,
+        Position = UDim2.fromOffset(popupIcon and 40 or 14, 0),
+        Size = UDim2.new(1, -(popupIcon and 54 or 28), 0, HEAD),
+        ZIndex = Z + 5,
     }, card)
     if bodyText ~= "" then
         new("TextLabel", {
@@ -2021,7 +2091,7 @@ local function buildPopup(state, config, themeOverride, effectEnabled)
             TextWrapped = true,
             TextXAlignment = Enum.TextXAlignment.Left,
             TextYAlignment = Enum.TextYAlignment.Top,
-            Position = UDim2.fromOffset(18, 46),
+            Position = UDim2.fromOffset(18, HEAD + 12),
             Size = UDim2.new(1, -36, 0, bodyHeight),
             ZIndex = Z + 3,
         }, card)
@@ -2057,7 +2127,8 @@ local function buildPopup(state, config, themeOverride, effectEnabled)
             Size = width,
             ZIndex = Z + 3,
         }, card)
-        corner(btn, UDim.new(0, 9))
+        corner(btn, UDim.new(0, 9)) -- (a small square corner)
+        litBorder(btn, lightUi) -- the new button border
         if fxEnabled then -- same white glass look as the element boxes
             new("UIGradient", {
                 Name = "ElementSheen", Rotation = 90,
@@ -2106,10 +2177,12 @@ local function buildPopup(state, config, themeOverride, effectEnabled)
     -- smooth appear (same pop as the Delete UI Library popup), no dark layer behind
     tween(card, 0.22, {GroupTransparency = 0})
     tween(cardScale, 0.26, {Scale = 1}, Enum.EasingStyle.Back)
+    tween(card, 0.34, {Position = UDim2.new(0.5, offset, 0.5, offset)}, Enum.EasingStyle.Quint)
     task.delay(0.5, function() -- safety: whatever happened to the animation, the card ends fully visible
         if record.Open and card.Parent then
             pcall(function() card.GroupTransparency = 0 end)
             pcall(function() cardScale.Scale = 1 end)
+            pcall(function() card.Position = UDim2.new(0.5, offset, 0.5, offset) end)
         end
     end)
 
@@ -2749,6 +2822,7 @@ local function createWindowImpl(self, config)
     window._Skip = config.Skipmode == true
     -- HeaderTopbar = true : the top bar becomes a floating header card with the logo (Image), the title and button-style controls
     window._HeaderTopbar = config.HeaderTopbar == true
+    window._SelectColor = isDefaultTheme and Color3.fromRGB(24, 128, 78) or theme.Accent -- selected tab / focus colour: green on Default, the accent elsewhere
     -- HeaderTopbar = true : the search bar + the all-tabs button live in a row UNDER the header (40 px, the pages start below it)
     -- HeaderTopbar = false: the search stays in its original place (magnifier button + drawer); only the all-tabs button is added
     window._ToolbarH = window._HeaderTopbar and 40 or 0
@@ -4052,7 +4126,9 @@ local function createWindowImpl(self, config)
         -- TextColor = Color3.fromRGB(255, 175, 15)  -> color of the tag text (default white)
         tag.textColor = tagConfig.TextColor or tagConfig.textColor or tagConfig.TextColor3 or Color3.new(1,1,1)
         local pill = new("TextLabel", {BackgroundColor3=Color3.new(1,1,1), BackgroundTransparency=0.08, Text=tag.text, TextColor3=tag.textColor, TextStrokeColor3=Color3.new(0,0,0), TextStrokeTransparency=fx.Enabled and 0.75 or 1, Font=Enum.Font.GothamBold, TextSize=9, Size=UDim2.fromOffset(math.max(34,18+#tag.text*6),20), ZIndex=25}, tagLayer)
-        corner(pill,UDim.new(1,0))
+        corner(pill, UDim.new(0, 6)) -- square, still a corner
+        litBorder(pill, lightUi) -- lit border (the new button style)
+        addTopLight(pill, UDim.new(0, 6), 25, 1.5) -- the light white effect
         -- soft DARKER fade only: darker on the left, fading into the plain tag color (no light fade)
         local tagGradient = new("UIGradient", {Name="TagSoftFade", Rotation=0}, pill)
         local function applyTagFade(color)
@@ -4599,6 +4675,7 @@ local function createWindowImpl(self, config)
         local card = overlay:FindFirstChild("Card")
         local cardScale = card and card:FindFirstChildOfClass("UIScale")
         if cardScale then tween(cardScale, 0.16, {Scale = 0.88}) end
+        if card and card:IsA("CanvasGroup") then tween(card, 0.16, {GroupTransparency = 1}) end
         task.delay(0.17, function()
             if overlay.Parent then overlay:Destroy() end
         end)
@@ -4621,18 +4698,19 @@ local function createWindowImpl(self, config)
         tween(overlay, 0.2, {BackgroundTransparency = 0.35})
         overlay.MouseButton1Click:Connect(hideCloseConfirm)
 
-        local card = new("TextButton", {
+        local DEL_HEAD = 38 -- the header bar
+        local card = new("CanvasGroup", {
             Name = "Card",
-            AutoButtonColor = false,
-            Text = "",
             BackgroundColor3 = theme.Panel,
+            BorderSizePixel = 0,
+            GroupTransparency = 1,
+            Active = true, -- clicks on the card never reach the dim layer behind it
             AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(280, 142),
+            Position = UDim2.new(0.5, 0, 0.5, 16), -- slides up into place while it fades in
+            Size = UDim2.fromOffset(280, DEL_HEAD + 12 + 32 + 16 + 32 + 16),
             ZIndex = 91,
         }, overlay)
-        corner(card, UDim.new(0, 14))
-        -- (no border) light soft white effect: soft white gradient + light from the top edge
+        corner(card, UDim.new(0, 14)) -- a small square corner
         new("UIGradient", {
             Name = "CardSheen", Rotation = 90,
             Color = ColorSequence.new({
@@ -4643,19 +4721,22 @@ local function createWindowImpl(self, config)
         addTopLight(card, UDim.new(0, 14), 92, 1.1, true)
         local cardScale = addScale(card, 0.86)
         tween(cardScale, 0.26, {Scale = 1}, Enum.EasingStyle.Back)
+        tween(card, 0.22, {GroupTransparency = 0})
+        tween(card, 0.34, {Position = UDim2.fromScale(0.5, 0.5)}, Enum.EasingStyle.Quint)
 
-        local warnIcon = makeIcon(card, "trash-2", 18, theme.Text, 93) -- white, not red
-        if warnIcon then warnIcon.Position = UDim2.fromOffset(18, 17) end
+        makeHeaderBar(card, DEL_HEAD, 93, theme, lightUi, fx.Enabled) -- green (Default theme) / the theme accent
+        local warnIcon = makeIcon(card, "trash-2", 18, Color3.new(1, 1, 1), 96)
+        if warnIcon then warnIcon.Position = UDim2.fromOffset(14, (DEL_HEAD - 18) / 2) end
         new("TextLabel", {
             BackgroundTransparency = 1,
             Text = "Delete UI Library?",
-            TextColor3 = theme.Text,
+            TextColor3 = Color3.new(1, 1, 1),
             Font = Enum.Font.GothamBold,
             TextSize = 13,
             TextXAlignment = Enum.TextXAlignment.Left,
-            Position = UDim2.fromOffset(warnIcon and 44 or 18, 14),
-            Size = UDim2.new(1, -60, 0, 24),
-            ZIndex = 93,
+            Position = UDim2.fromOffset(warnIcon and 40 or 14, 0),
+            Size = UDim2.new(1, -54, 0, DEL_HEAD),
+            ZIndex = 96,
         }, card)
         new("TextLabel", {
             BackgroundTransparency = 1,
@@ -4666,9 +4747,9 @@ local function createWindowImpl(self, config)
             TextWrapped = true,
             TextXAlignment = Enum.TextXAlignment.Left,
             TextYAlignment = Enum.TextYAlignment.Top,
-            Position = UDim2.fromOffset(18, 46),
+            Position = UDim2.fromOffset(18, DEL_HEAD + 12),
             Size = UDim2.new(1, -36, 0, 32),
-            ZIndex = 93,
+            ZIndex = 94,
         }, card)
 
         local function popupButton(text, x, bg, hoverBg, textColor)
@@ -4683,7 +4764,8 @@ local function createWindowImpl(self, config)
                 Size = UDim2.new(0.5, -22, 0, 32),
                 ZIndex = 93,
             }, card)
-            corner(b, UDim.new(0, 9))
+            corner(b, UDim.new(0, 9)) -- a small square corner
+            litBorder(b, lightUi) -- the new button border
             -- same white glass look as the element boxes
             new("UIGradient", {
                 Name = "ElementSheen", Rotation = 90,
@@ -5974,12 +6056,13 @@ local function createWindowImpl(self, config)
                 local active = currentTab == tab
                 local row = new("TextButton", {
                     AutoButtonColor = false, Text = "", LayoutOrder = index,
-                    BackgroundColor3 = lightUi and theme.Element or Color3.fromRGB(36, 36, 40),
+                    BackgroundColor3 = active and window._SelectColor or (lightUi and theme.Element or Color3.fromRGB(36, 36, 40)),
                     BackgroundTransparency = active and 0 or 1, BorderSizePixel = 0,
                     Size = UDim2.new(1, 0, 0, ROW_H), ZIndex = 62,
                 }, boxList)
                 corner(row, UDim.new(0, CORNER_MEDIUM))
-                local icon = makeIcon(row, tab.IconData, 16, active and theme.Text or theme.Muted, 64)
+                if active then addTopLight(row, UDim.new(0, CORNER_MEDIUM), 63, 1.8) end -- the light white effect on the open tab
+                local icon = makeIcon(row, tab.IconData, 16, active and Color3.new(1, 1, 1) or theme.Muted, 64)
                 local textLeft = 12
                 if icon then
                     icon.AnchorPoint = Vector2.new(0, 0.5)
@@ -5987,7 +6070,7 @@ local function createWindowImpl(self, config)
                     textLeft = 34
                 end
                 local label = new("TextLabel", {
-                    BackgroundTransparency = 1, Text = tab.Name, TextColor3 = active and theme.Text or theme.Muted,
+                    BackgroundTransparency = 1, Text = tab.Name, TextColor3 = active and Color3.new(1, 1, 1) or theme.Muted,
                     Font = Enum.Font.GothamMedium, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
                     TextTruncate = Enum.TextTruncate.AtEnd,
                     Position = UDim2.fromOffset(textLeft, 0), Size = UDim2.new(1, -(textLeft + 44), 1, 0), ZIndex = 64,
@@ -6413,15 +6496,13 @@ local function createWindowImpl(self, config)
         local TAB_LIGHT = 2.2
         local function tabLow(alpha) return math.clamp(1 - (1 - alpha) * TAB_LIGHT, 0, 1) end
         -- white glass body: lit at the top, fading toward the bottom (light soft white effect, lowered: not too white)
+        -- the selected tab is GREEN (Default theme) / the theme accent (other themes): a lit gradient, light on top, deeper at the
+        -- bottom. The white flash, the shine sweep and the inner light rim below make the light white effect.
         new("UIGradient", {
             Name = "TabSheen", Rotation = 90,
             Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-                ColorSequenceKeypoint.new(1, tabLight and Color3.fromRGB(235, 235, 235) or Color3.fromRGB(205, 205, 205)),
-            }),
-            Transparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, tabLow(tabLight and 0.5 or 0.93)),
-                NumberSequenceKeypoint.new(1, tabLow(tabLight and 0.78 or 0.98)),
+                ColorSequenceKeypoint.new(0, window._SelectColor:Lerp(Color3.new(1, 1, 1), 0.16)),
+                ColorSequenceKeypoint.new(1, window._SelectColor:Lerp(Color3.new(0, 0, 0), 0.25)),
             }),
         }, selectedBox)
         -- (soft glow removed on purpose: no soft top light, no glowing bar)
@@ -8511,7 +8592,7 @@ local function createWindowImpl(self, config)
 
             local MIN_W, PAD_L, PAD_R, BOX_H = 64, 10, 28, 26
             local box = new("TextBox", {
-                BackgroundColor3 = isDefaultTheme and theme.InputBackground or theme.Panel2,
+                BackgroundColor3 = lightUi and theme.Panel2 or Color3.fromRGB(11, 11, 13), -- like the search bar
                 TextColor3 = theme.Text,
                 PlaceholderColor3 = isDefaultTheme and theme.PlaceholderColor or theme.Muted,
                 PlaceholderText = tostring(element.placeholder or "Type..."),
@@ -8527,9 +8608,9 @@ local function createWindowImpl(self, config)
                 Size = UDim2.fromOffset(MIN_W, BOX_H),
                 ZIndex = 11,
             }, holder)
-            corner(box, UDim.new(1, 0))
+            corner(box, UDim.new(0, CORNER_MEDIUM)) -- square, still a corner (like the search bar)
             pcall(function() box:SetAttribute("NoFloatDrag", true) end) -- typing area: never moves the V2 widget
-            local boxStroke = stroke(box, isDefaultTheme and theme.InputStroke or theme.Border, 0.22, 1)
+            local boxStroke = stroke(box, lightUi and Color3.fromRGB(170, 175, 186) or Color3.fromRGB(44, 44, 50), 0, 1) -- darker border, like the search bar
             -- click the input: depth effect only (no boxes)
             local boxDepth = addDepthEffect(box, 1.03)
             box.Focused:Connect(boxDepth.Show)
@@ -8597,8 +8678,8 @@ local function createWindowImpl(self, config)
             holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() resize(false) end)
 
             local committed = box.Text
-            local restBg = isDefaultTheme and theme.InputBackground or theme.Panel2
-            local restStroke = isDefaultTheme and theme.InputStroke or theme.Border
+            local restBg = lightUi and theme.Panel2 or Color3.fromRGB(11, 11, 13)
+            local restStroke = lightUi and Color3.fromRGB(170, 175, 186) or Color3.fromRGB(44, 44, 50)
             local flashToken = 0
             -- check border = value accepted (also after Load), then fades back to normal.
             -- Default theme: green. Every other theme (cobalt, red, ...): that theme's own accent color.
@@ -8612,25 +8693,25 @@ local function createWindowImpl(self, config)
                     if token ~= flashToken or not box.Parent then return end
                     local focused = box:IsFocused()
                     tween(boxStroke, 0.35, {
-                        Color = focused and theme.Accent2 or restStroke,
-                        Transparency = focused and 0 or 0.22,
+                        Color = focused and window._SelectColor or restStroke,
+                        Transparency = 0,
                         Thickness = 1,
                     })
-                    tintPen(focused and theme.Accent2 or theme.Muted)
+                    tintPen(focused and window._SelectColor or theme.Muted)
                 end)
             end
             box.Focused:Connect(function()
                 flashToken += 1
-                tween(box, 0.15, {BackgroundColor3 = theme.ElementHover})
-                tween(boxStroke, 0.15, {Color = theme.Accent2, Transparency = 0, Thickness = 1})
-                tintPen(theme.Accent2)
+                tween(box, 0.15, {BackgroundColor3 = lightUi and theme.ElementHover or Color3.fromRGB(17, 17, 20)})
+                tween(boxStroke, 0.15, {Color = window._SelectColor, Transparency = 0, Thickness = 1})
+                tintPen(window._SelectColor)
             end)
             box.FocusLost:Connect(function(enterPressed)
                 tween(box, 0.15, {BackgroundColor3 = restBg})
                 if element.numeric and box.Text ~= "" and tonumber(box.Text) == nil then
                     box.Text = committed
                     flashToken += 1
-                    tween(boxStroke, 0.15, {Color = restStroke, Transparency = 0.22, Thickness = 1})
+                    tween(boxStroke, 0.15, {Color = restStroke, Transparency = 0, Thickness = 1})
                     tintPen(theme.Muted)
                     return
                 end
@@ -8640,7 +8721,7 @@ local function createWindowImpl(self, config)
                     flashSuccess()
                 else
                     flashToken += 1
-                    tween(boxStroke, 0.15, {Color = restStroke, Transparency = 0.22, Thickness = 1})
+                    tween(boxStroke, 0.15, {Color = restStroke, Transparency = 0, Thickness = 1})
                     tintPen(theme.Muted)
                 end
                 if typeof(element.callback) == "function" then Security.spawn(element.callback, box.Text) end
@@ -10468,6 +10549,7 @@ function DarkyX:CreatekeySystem(config)
         end
 
         local WIDTH, BASE_H = 440, 190
+        local KEY_HEAD = 44                    -- height of the header bar (green on the Default theme, the theme accent on the others)
         local INSET = 10                       -- gap between the glass panel and the inner surface
         local DROP_Y = 166                     -- slide-down list, in inner-surface coordinates
         local rowH, rowGap = 30, 4
@@ -10503,6 +10585,8 @@ function DarkyX:CreatekeySystem(config)
         }, gui)
         local rootScale = addScale(root, 0.92)
         tween(rootScale, 0.34, {Scale = 1}, Enum.EasingStyle.Back)
+        root.Position = UDim2.new(0.5, 0, 0.5, -BASE_H / 2 + 18) -- slides up into place while the card fades in
+        tween(root, 0.42, {Position = UDim2.new(0.5, 0, 0.5, -BASE_H / 2)}, Enum.EasingStyle.Quint)
 
         -- DragBar: pill below the key UI. Hold + drag it to move the key system.
         local keyDragHandle = new("TextButton", {
@@ -10563,6 +10647,7 @@ function DarkyX:CreatekeySystem(config)
             }),
         }, surface)
         ksTopLight(surface, keyCorner, 2, 1.6, lightUi)
+        makeHeaderBar(card, KEY_HEAD, 2, theme, lightUi, true) -- (the card is a CanvasGroup: the bar follows the rounded corners)
         tween(card, 0.3, {GroupTransparency = 0})
 
         -- content container (no background of its own: only one surface layer)
@@ -10573,9 +10658,9 @@ function DarkyX:CreatekeySystem(config)
 
         new("TextLabel", {
             Name = "Title", BackgroundTransparency = 1, Text = title,
-            TextColor3 = theme.Text, Font = Enum.Font.GothamBold, TextSize = 20,
+            TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 18, -- the title sits IN the header bar
             TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-            Position = UDim2.fromOffset(14, 16), Size = UDim2.new(1, -84, 0, 26), ZIndex = 4,
+            Position = UDim2.fromOffset(14, (KEY_HEAD - 26) / 2 - INSET), Size = UDim2.new(1, -84, 0, 26), ZIndex = 4,
         }, body)
         new("TextLabel", {
             Name = "Note", BackgroundTransparency = 1, Text = note,
@@ -10587,19 +10672,19 @@ function DarkyX:CreatekeySystem(config)
         -- cancel icon (top right corner)
         local cancel = new("TextButton", {
             Name = "Cancel", AutoButtonColor = false, Text = "", BackgroundTransparency = 1,
-            AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -(INSET + 8), 0, INSET + 8),
+            AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -(INSET + 8), 0, (KEY_HEAD - 24) / 2),
             Size = UDim2.fromOffset(24, 24), ZIndex = 6,
         }, card)
-        local _, setCancelColor = ksIcon(cancel, "x", 14, theme.Muted, 7, ksDrawCross)
-        cancel.MouseEnter:Connect(function() setCancelColor(theme.Danger) end)
-        cancel.MouseLeave:Connect(function() setCancelColor(theme.Muted) end)
+        local _, setCancelColor = ksIcon(cancel, "x", 14, Color3.fromRGB(226, 240, 231), 7, ksDrawCross) -- light icon on the header bar
+        cancel.MouseEnter:Connect(function() setCancelColor(Color3.new(1, 1, 1)) end)
+        cancel.MouseLeave:Connect(function() setCancelColor(Color3.fromRGB(226, 240, 231)) end)
 
         -- Discord box: square box left of the X, click = copy the Discord link
         local discordBox, setDiscordColor
         if discordLink ~= "" then
             discordBox = new("TextButton", {
                 Name = "Discord", AutoButtonColor = false, Text = "", BackgroundColor3 = pal.button,
-                AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -(INSET + 8 + 24 + 6), 0, INSET + 8),
+                AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -(INSET + 8 + 24 + 6), 0, (KEY_HEAD - 24) / 2),
                 Size = UDim2.fromOffset(24, 24), ZIndex = 6,
             }, card)
             corner(discordBox, UDim.new(0, 7))
@@ -10623,7 +10708,7 @@ function DarkyX:CreatekeySystem(config)
             Name = "Well", BackgroundColor3 = pal.well, BorderSizePixel = 0,
             Position = UDim2.fromOffset(10, 90), Size = UDim2.new(1, -20, 0, 48), ZIndex = 4,
         }, body)
-        corner(well, UDim.new(0, 20))
+        corner(well, UDim.new(0, 10)) -- square, still a corner
         stroke(well, strokeColor, strokeRest, 1)
         new("UIGradient", {
             Name = "InsetShade", Rotation = 90,
@@ -10646,9 +10731,9 @@ function DarkyX:CreatekeySystem(config)
             TextXAlignment = Enum.TextXAlignment.Left,
             Size = UDim2.new(1, -(GET_W + CONT_W + 16), 1, 0), ZIndex = 6,
         }, row)
-        corner(input, UDim.new(1, 0))
+        corner(input, UDim.new(0, CORNER_MEDIUM))
         local inputStroke = stroke(input, restStroke, strokeRest, 1) -- subtle stroke at rest
-        local inputShine = ksLightBox(input, UDim.new(1, 0), 6, lightUi, 2)
+        local inputShine = ksLightBox(input, UDim.new(0, CORNER_MEDIUM), 6, lightUi, 2)
         input.Focused:Connect(inputShine)
         input.MouseEnter:Connect(inputShine)
         -- click the key input: depth effect only (no boxes)
@@ -10674,9 +10759,9 @@ function DarkyX:CreatekeySystem(config)
                 AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, xOffset, 0, 0),
                 Size = UDim2.new(0, width, 1, 0), ZIndex = 6,
             }, row)
-            corner(button, UDim.new(1, 0))
+            corner(button, UDim.new(0, CORNER_MEDIUM))
             if primary then stroke(button, theme.Accent2, 0.35, 1) else stroke(button, strokeColor, strokeRest, 1) end
-            local buttonShine = ksLightBox(button, UDim.new(1, 0), 6, lightUi, 1.6)
+            local buttonShine = ksLightBox(button, UDim.new(0, CORNER_MEDIUM), 6, lightUi, 1.6)
             button.MouseEnter:Connect(buttonShine)
             local rest = primary and theme.Accent or pal.button
             local hover = primary and theme.Accent2 or pal.buttonHover
@@ -10707,7 +10792,7 @@ function DarkyX:CreatekeySystem(config)
             ClipsDescendants = true, Visible = false,
             Position = UDim2.fromOffset(10, DROP_Y), Size = UDim2.new(1, -20, 0, 0), ZIndex = 4,
         }, body)
-        corner(dropFrame, UDim.new(0, 16))
+        corner(dropFrame, UDim.new(0, 10))
         stroke(dropFrame, strokeColor, strokeRest, 1)
         new("UIGradient", {
             Rotation = 90,
@@ -10748,9 +10833,9 @@ function DarkyX:CreatekeySystem(config)
                 BackgroundColor3 = pal.button, LayoutOrder = index,
                 Size = UDim2.new(1, scrollGap, 0, rowH), ZIndex = 6,
             }, list)
-            corner(linkRow, UDim.new(1, 0))
+            corner(linkRow, UDim.new(0, CORNER_MEDIUM))
             local linkStroke = stroke(linkRow, strokeColor, strokeRest, 1) -- subtle stroke at rest
-            ksTopLight(linkRow, UDim.new(1, 0), 6, 1, lightUi)
+            ksTopLight(linkRow, UDim.new(0, CORNER_MEDIUM), 6, 1, lightUi)
             local linkIcon = makeIcon(linkRow, "link", 13, theme.Muted, 7)
             if linkIcon then
                 linkIcon.AnchorPoint = Vector2.new(0, 0.5)
