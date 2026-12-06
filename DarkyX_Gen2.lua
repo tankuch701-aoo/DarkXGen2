@@ -1625,8 +1625,12 @@ end
 -- ---------------------------------------------------------------------
 local DEFAULT_GREEN = Color3.fromRGB(24, 128, 78)
 local function headerAccent(theme)
-    if theme == Themes.default then return DEFAULT_GREEN end
-    return theme.Accent or DEFAULT_GREEN
+    -- ONE rule for every header bar (window top bar, popups, notifications, key system, delete popup):
+    -- Default theme = green, every other theme (cobalt, red, purple, white, a custom table...) = ITS OWN accent colour.
+    if type(theme) == "table" and theme == Themes.default then return DEFAULT_GREEN end
+    local accent = type(theme) == "table" and theme.Accent or nil
+    if typeof(accent) == "Color3" then return accent end
+    return DEFAULT_GREEN
 end
 
 local function litBorder(object, lightUi)
@@ -2922,7 +2926,7 @@ local function createWindowImpl(self, config)
     window._Skip = config.Skipmode == true
     -- HeaderTopbar = true : the top bar becomes a floating header card with the logo (Image), the title and button-style controls
     window._HeaderTopbar = config.HeaderTopbar == true
-    window._SelectColor = isDefaultTheme and Color3.fromRGB(24, 128, 78) or theme.Accent -- selected tab / focus colour: green on Default, the accent elsewhere
+    window._SelectColor = headerAccent(theme) -- selected tab / focus colour = the header colour: green on Default, the theme accent elsewhere
     -- HeaderTopbar = true : the search bar + the all-tabs button live in a row UNDER the header (40 px, the pages start below it)
     -- HeaderTopbar = false: the search stays in its original place (magnifier button + drawer); only the all-tabs button is added
     window._ToolbarH = window._HeaderTopbar and 40 or 0
@@ -3159,9 +3163,12 @@ local function createWindowImpl(self, config)
         --     so there is no second "layer" / band any more)
         --   * glossy upper half + bright top edge + soft light (the light white effect)
         --   * dark bottom edge + a soft shadow cast on the page below = the bar looks raised
-        -- CreateWindow({ HeaderColor = Color3.fromRGB(...) }) changes the green.
+        -- The colour FOLLOWS THE THEME (same rule as popups / notifications / key system / delete popup, see headerAccent):
+        -- Default = green, "cobalt" = blue, "red" = red ... (dark and white themes alike: each theme's own accent).
+        -- CreateWindow({ HeaderColor = Color3.fromRGB(...) }) overrides it with a colour of your own.
         local HEADER_H = 58
-        local headerColor = typeof(config.HeaderColor) == "Color3" and config.HeaderColor or Color3.fromRGB(24, 128, 78)
+        local headerColor = typeof(config.HeaderColor) == "Color3" and config.HeaderColor or headerAccent(theme)
+        window._HeaderColor = headerColor
         local headerTop = headerColor:Lerp(Color3.new(1, 1, 1), 0.18)
         local headerBottom = headerColor:Lerp(Color3.new(0, 0, 0), 0.3)
         local fillHeight = CORNER_LARGE + 1
@@ -3255,7 +3262,7 @@ local function createWindowImpl(self, config)
     new("TextLabel", {
         BackgroundTransparency = 1,
         Text = tostring(config.subtitle or "DarkyX"),
-        TextColor3 = window._HeaderTopbar and Color3.fromRGB(205, 236, 218) or theme.Muted,
+        TextColor3 = window._HeaderTopbar and (window._HeaderColor or headerAccent(theme)):Lerp(Color3.new(1, 1, 1), 0.78) or theme.Muted, -- a light tint of the header colour
         Font = Enum.Font.Gotham,
         TextSize = 10,
         TextXAlignment = Enum.TextXAlignment.Left,
