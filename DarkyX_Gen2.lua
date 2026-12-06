@@ -2927,6 +2927,7 @@ local function createWindowImpl(self, config)
     -- HeaderTopbar = true : the top bar becomes a floating header card with the logo (Image), the title and button-style controls
     window._HeaderTopbar = config.HeaderTopbar == true
     window._SelectColor = headerAccent(theme) -- selected tab / focus colour = the header colour: green on Default, the theme accent elsewhere
+    window._TabColor = window._SelectColor -- colour of the SELECTED TAB BUTTON (the ColorPicker can recolour it, Reset puts _SelectColor back)
     -- HeaderTopbar = true : the search bar + the all-tabs button live in a row UNDER the header (40 px, the pages start below it)
     -- HeaderTopbar = false: the search stays in its original place (magnifier button + drawer); only the all-tabs button is added
     window._ToolbarH = window._HeaderTopbar and 40 or 0
@@ -3177,7 +3178,7 @@ local function createWindowImpl(self, config)
             Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, HEADER_H), ZIndex = 9,
         }, topBar)
         corner(headerCard, WINDOW_RADIUS)
-        new("UIGradient", {
+        local headerGradient = new("UIGradient", {
             Name = "HeaderGradient", Rotation = 90,
             Color = ColorSequence.new({ColorSequenceKeypoint.new(0, headerTop), ColorSequenceKeypoint.new(1, headerBottom)}),
         }, headerCard)
@@ -3185,7 +3186,7 @@ local function createWindowImpl(self, config)
             Name = "HeaderFill", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
             Position = UDim2.new(0, 0, 1, -fillHeight), Size = UDim2.new(1, 0, 0, fillHeight), ZIndex = 9,
         }, headerCard)
-        new("UIGradient", {
+        local headerFillGradient = new("UIGradient", {
             Rotation = 90,
             Color = ColorSequence.new({
                 ColorSequenceKeypoint.new(0, headerTop:Lerp(headerBottom, (HEADER_H - fillHeight) / HEADER_H)),
@@ -3213,7 +3214,7 @@ local function createWindowImpl(self, config)
                 NumberSequenceKeypoint.new(0.88, 0.45), NumberSequenceKeypoint.new(1, 1),
             }),
         }, headerShine)
-        new("Frame", { -- dark bottom edge (bevel)
+        local headerLine = new("Frame", { -- dark bottom edge (bevel)
             Name = "HeaderLine", BackgroundColor3 = headerColor:Lerp(Color3.new(0, 0, 0), 0.62), BorderSizePixel = 0,
             Position = UDim2.new(0, 0, 1, -2), Size = UDim2.new(1, 0, 0, 2), ZIndex = 10,
         }, headerCard)
@@ -3225,6 +3226,20 @@ local function createWindowImpl(self, config)
             Rotation = 90,
             Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 1)}),
         }, headerShadow)
+        -- the whole header in ONE call: the ColorPicker (kind "Header top bar") recolours it, Reset puts the original back
+        local function paintHeader(color)
+            local top = color:Lerp(Color3.new(1, 1, 1), 0.18)
+            local bottom = color:Lerp(Color3.new(0, 0, 0), 0.3)
+            headerGradient.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, top), ColorSequenceKeypoint.new(1, bottom)})
+            headerFillGradient.Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, top:Lerp(bottom, (HEADER_H - fillHeight) / HEADER_H)),
+                ColorSequenceKeypoint.new(1, bottom),
+            })
+            headerLine.BackgroundColor3 = color:Lerp(Color3.new(0, 0, 0), 0.62)
+            if window._HeaderSubtitle then window._HeaderSubtitle.TextColor3 = color:Lerp(Color3.new(1, 1, 1), 0.78) end
+            window._HeaderColor = color
+        end
+        window._HeaderPaint, window._HeaderOriginal, window._HeaderCard = paintHeader, headerColor, headerCard
         -- NEW logo: config.Image (lucide name, asset id or rbxassetid://). NO box around it, and a bigger icon (34 px).
         -- If the icon cannot be loaded, the new DarkyX logo is used (never an empty spot).
         local logoValue = config.Image
@@ -3259,7 +3274,7 @@ local function createWindowImpl(self, config)
         Size = UDim2.new(1, -titleLeft, 0, 24),
         ZIndex = 11,
     }, titleWrap)
-    new("TextLabel", {
+    window._HeaderSubtitle = new("TextLabel", {
         BackgroundTransparency = 1,
         Text = tostring(config.subtitle or "DarkyX"),
         TextColor3 = window._HeaderTopbar and (window._HeaderColor or headerAccent(theme)):Lerp(Color3.new(1, 1, 1), 0.78) or theme.Muted, -- a light tint of the header colour
@@ -6169,7 +6184,7 @@ local function createWindowImpl(self, config)
                 local active = currentTab == tab
                 local row = new("TextButton", {
                     AutoButtonColor = false, Text = "", LayoutOrder = index,
-                    BackgroundColor3 = active and window._SelectColor or (lightUi and theme.Element or Color3.fromRGB(36, 36, 40)),
+                    BackgroundColor3 = active and window._TabColor or (lightUi and theme.Element or Color3.fromRGB(36, 36, 40)),
                     BackgroundTransparency = active and 0 or 1, BorderSizePixel = 0,
                     Size = UDim2.new(1, 0, 0, ROW_H), ZIndex = 62,
                 }, boxList)
@@ -6387,7 +6402,7 @@ local function createWindowImpl(self, config)
     -- Recolor system (the ColorPicker recolors live while it is edited; Settings > "Reset Window Theme" restores the originals):
     --   Toggle / Slider / Stat elements register themselves; the picker recolors one kind at a time.
     -- ---------------------------------------------------------------
-    window._Recolor = {Toggle = {}, Slider = {}, Stat = {}}
+    window._Recolor = {Toggle = {}, Slider = {}, Stat = {}, Header = {}, Tab = {}}
     window._RecolorApplied = {} -- kind -> colour, so elements created later follow the applied colour
 
     local function registerRecolor(kind, entry)
@@ -6434,6 +6449,14 @@ local function createWindowImpl(self, config)
         return total
     end
     window.ResetWindowTheme = window.ResetTheme
+    -- the window header top bar can be recoloured too (only when HeaderTopbar is on)
+    if window._HeaderPaint and window._HeaderCard then
+        registerRecolor("Header", {
+            Glow = window._HeaderCard, Radius = WINDOW_RADIUS,
+            Apply = function(c) window._HeaderPaint(c) end,
+            Reset = function() window._HeaderPaint(window._HeaderOriginal) end,
+        })
+    end
 
     -- =================================================================
     -- FLOATING SIDE TABS   window:CreateLeftTab({ Title = "Combat", Icon = 93364949241311 })
@@ -6611,11 +6634,11 @@ local function createWindowImpl(self, config)
         -- white glass body: lit at the top, fading toward the bottom (light soft white effect, lowered: not too white)
         -- the selected tab is GREEN (Default theme) / the theme accent (other themes): a lit gradient, light on top, deeper at the
         -- bottom. The white flash, the shine sweep and the inner light rim below make the light white effect.
-        new("UIGradient", {
+        local tabSheen = new("UIGradient", {
             Name = "TabSheen", Rotation = 90,
             Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0, window._SelectColor:Lerp(Color3.new(1, 1, 1), 0.16)),
-                ColorSequenceKeypoint.new(1, window._SelectColor:Lerp(Color3.new(0, 0, 0), 0.25)),
+                ColorSequenceKeypoint.new(0, window._TabColor:Lerp(Color3.new(1, 1, 1), 0.16)),
+                ColorSequenceKeypoint.new(1, window._TabColor:Lerp(Color3.new(0, 0, 0), 0.25)),
             }),
         }, selectedBox)
         -- (soft glow removed on purpose: no soft top light, no glowing bar)
@@ -6722,6 +6745,24 @@ local function createWindowImpl(self, config)
         }, tabButton)
         tab.TabButton = tabButton
         tab.SelectionBox = selectedBox
+        -- ColorPicker kind "Tab buttons": the selected-tab colour (also the colour of the rows in the tab menu)
+        registerRecolor("Tab", {
+            Glow = tabButton, Radius = TAB_CORNER,
+            Apply = function(c)
+                window._TabColor = c
+                tabSheen.Color = ColorSequence.new({
+                    ColorSequenceKeypoint.new(0, c:Lerp(Color3.new(1, 1, 1), 0.16)),
+                    ColorSequenceKeypoint.new(1, c:Lerp(Color3.new(0, 0, 0), 0.25)),
+                })
+            end,
+            Reset = function()
+                window._TabColor = window._SelectColor
+                tabSheen.Color = ColorSequence.new({
+                    ColorSequenceKeypoint.new(0, window._SelectColor:Lerp(Color3.new(1, 1, 1), 0.16)),
+                    ColorSequenceKeypoint.new(1, window._SelectColor:Lerp(Color3.new(0, 0, 0), 0.25)),
+                })
+            end,
+        })
 
         tab.TabButton = tabButton
         tab.TabText = tabText
@@ -8088,6 +8129,9 @@ local function createWindowImpl(self, config)
                 {Key = "Slider", Label = "Slider"},
                 {Key = "Stat", Label = "Stat & Revenue"},
             }
+            -- NEW kinds (not ticked by default, tick them to recolour them too): the window header top bar + the tab buttons
+            if window._HeaderPaint then table.insert(recolorKinds, {Key = "Header", Label = "Header top bar"}) end
+            table.insert(recolorKinds, {Key = "Tab", Label = "Tab buttons"})
             local chosen = {Toggle = true, Slider = true, Stat = true}
             local function chosenKinds()
                 local result = {}
@@ -9479,76 +9523,27 @@ local function createWindowImpl(self, config)
         return tostring(LocalPlayer and LocalPlayer.UserId or 0)
     end
 
-    local function createPlatoboostService(serviceId, secret)
-        local httpRequest = getExecutorRequest()
-        local setClipboardFn = setclipboard or toclipboard
-        if type(httpRequest) ~= "function" then
-            return {Verify=function() return false,"HTTP request function is unavailable." end, Copy=function() return false,"HTTP request function is unavailable." end}
+    -- Window:CreateKeySystem uses the SAME Platoboost code as DarkyX:CreatekeySystem (right host, .com / .net fallback,
+    -- built-in SHA-256: no dependency on crypt.hash any more)
+    local function createPlatoboostService(platoConfig)
+        local builder = DarkyX._KsPlatoboost
+        local function broken(message)
+            return {Verify = function() return false, message end, Copy = function() return false, message end}
         end
-        local http = game:GetService("HttpService")
-        local host = "https://api.platoboost.app"
-        local cachedLink, cachedAt = "", 0
-        local busy = false
-        local function send(opt)
-            local ok, response = pcall(httpRequest,opt)
-            if not ok or not response then return nil,"Request failed." end
-            return response
-        end
-        pcall(function()
-            local probe = send({Url=host.."/public/connectivity",Method="GET"})
-            if not probe or (probe.StatusCode ~= 200 and probe.StatusCode ~= 429) then host="https://api.platoboost.net" end
-        end)
-        local function keyLink()
-            if cachedLink ~= "" and cachedAt + 600 > os.time() then return true,cachedLink end
-            local response,err=send({Url=host.."/public/start",Method="POST",Body=http:JSONEncode({service=serviceId,identifier=sha256Hex(getClientIdentifier())}),Headers={["Content-Type"]="application/json",["User-Agent"]="Roblox/Exploit"}})
-            if not response then return false,err end
-            if response.StatusCode==429 then return false,"You are being rate limited." end
-            if response.StatusCode~=200 then return false,"Platoboost returned HTTP "..tostring(response.StatusCode) end
-            local ok,data=pcall(function() return http:JSONDecode(response.Body) end)
-            if not ok or type(data)~="table" or data.success~=true then return false,(type(data)=="table" and data.message) or "Unable to create key link." end
-            cachedLink=data.data and data.data.url or ""
-            cachedAt=os.time()
-            return cachedLink~="",cachedLink
-        end
-        local function verify(key)
-            if busy then return false,"A request is already being sent." end
-            busy=true
-            local nonce=Security.randomHex(16)
-            local identifier=sha256Hex(getClientIdentifier())
-            local encodedKey=http:UrlEncode(tostring(key or ""))
-            local url=host.."/public/whitelist/"..tostring(serviceId).."?identifier="..identifier.."&key="..encodedKey.."&nonce="..http:UrlEncode(nonce)
-            local response,err=send({Url=url,Method="GET"})
-            busy=false
-            if not response then return false,err end
-            if response.StatusCode==429 then return false,"You are being rate limited. Try again later." end
-            if response.StatusCode~=200 then return false,"Platoboost returned HTTP "..tostring(response.StatusCode) end
-            local ok,data=pcall(function() return http:JSONDecode(response.Body) end)
-            if not ok or type(data)~="table" or data.success~=true then return false,(type(data)=="table" and data.message) or "Platoboost verification failed." end
-            if data.data and data.data.valid==true then
-                local expected=sha256Hex("true-"..nonce.."-"..tostring(secret or ""))
-                if tostring(data.data.hash)==expected then return true,"" end
-                return false,"Platoboost integrity verification failed."
-            end
-            if tostring(key or ""):sub(1,4)=="KEY_" then
-                local redeemNonce=Security.randomHex(16)
-                local redeemResponse,redeemErr=send({Url=host.."/public/redeem/"..tostring(serviceId),Method="POST",Body=http:JSONEncode({identifier=identifier,key=key,nonce=redeemNonce}),Headers={["Content-Type"]="application/json"}})
-                if not redeemResponse then return false,redeemErr end
-                if redeemResponse.StatusCode~=200 then return false,"Platoboost redeem failed." end
-                local okRedeem,redeemData=pcall(function() return http:JSONDecode(redeemResponse.Body) end)
-                if okRedeem and type(redeemData)=="table" and redeemData.success==true and redeemData.data and redeemData.data.valid==true then
-                    local expected=sha256Hex("true-"..redeemNonce.."-"..tostring(secret or ""))
-                    if tostring(redeemData.data.hash)==expected then return true,"" end
-                    return false,"Platoboost integrity verification failed."
-                end
-            end
-            return false,"Key is invalid."
-        end
+        if type(builder) ~= "function" then return broken("Platoboost is unavailable.") end
+        local built, buildError = builder(platoConfig)
+        if not built then return broken(buildError or "Platoboost setup failed.") end
+        task.spawn(built.Prefetch)
         return {
-            Verify=verify,
-            Copy=function()
-                local ok,link=keyLink()
-                if ok and type(setClipboardFn)=="function" then pcall(setClipboardFn,link) end
-                return ok,link
+            Verify = function(key) return built.Verify(key) end,
+            Copy = function()
+                local okLink, link = built.GetLink()
+                if okLink then
+                    local clip = setclipboard or toclipboard
+                    if type(clip) ~= "function" then return false, "Clipboard not supported: " .. tostring(link) end
+                    pcall(clip, link)
+                end
+                return okLink, link
             end,
         }
     end
@@ -9567,13 +9562,20 @@ local function createWindowImpl(self, config)
         local kind=string.lower(tostring(settings.Type or ""))
         local serviceId=settings.ServiceId
         local secret=settings.Secret or settings.Sercet
-        if settings.PlatoboostAPI and type(settings.PlatoboostAPI)=="table" then
-            local first=settings.PlatoboostAPI[1]
-            if type(first)=="table" then
-                kind=string.lower(tostring(first.Type or kind))
-                serviceId=first.ServiceId or serviceId
-                secret=first.Secret or first.Sercet or secret
-            end
+        local platoConfig={ServiceId=serviceId, Sercet=secret, UseNonce=settings.UseNonce, Host=settings.Host, OnMessage=settings.OnMessage}
+        -- PlatoboostAPI = { Type = "Platoboost", ServiceId = 1234, Sercet = "..." }   (a list of one such table works too)
+        local rawPlato=settings.PlatoboostAPI or settings.PlatoBoostAPI or settings.Platoboost
+        if type(rawPlato)=="table" then
+            local entry=(type(rawPlato[1])=="table") and rawPlato[1] or rawPlato
+            kind=string.lower(tostring(entry.Type or (kind~="" and kind) or "platoboost"))
+            serviceId=entry.ServiceId or entry.serviceId or entry.ServiceID or serviceId
+            secret=entry.Sercet or entry.Secret or secret
+            platoConfig={
+                ServiceId=serviceId, Sercet=secret,
+                UseNonce=(entry.UseNonce~=nil) and entry.UseNonce or settings.UseNonce,
+                Host=entry.Host or settings.Host,
+                OnMessage=entry.OnMessage or settings.OnMessage,
+            }
         end
         local overlay=new("Frame",{BackgroundTransparency=1,Size=UDim2.fromScale(1,1),ZIndex=300},screenGui)
         local panel=new("Frame",{BackgroundColor3=theme.Panel2,BackgroundTransparency=0.02,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(math.min(420,windowWidth-40),260),ZIndex=301},overlay)
@@ -9591,8 +9593,8 @@ local function createWindowImpl(self, config)
         for _,b in ipairs({getButton,submitButton,cancelButton}) do corner(b,UDim.new(0,10)); stroke(b,theme.Border2,0.18,1) end
 
         local service
-        if kind=="platoboost" and serviceId and secret then
-            local ok,result=pcall(createPlatoboostService,serviceId,secret)
+        if kind=="platoboost" and serviceId then
+            local ok,result=pcall(createPlatoboostService,platoConfig)
             if ok then service=result else status.Text="Platoboost setup failed."; status.TextColor3=theme.Danger end
         end
         local function accepted(key)
@@ -9610,12 +9612,21 @@ local function createWindowImpl(self, config)
             return false,"Invalid key."
         end
         local function saveKeyValue(key)
-            if saveKey and type(writefile)=="function" then pcall(writefile,fileName..".txt",tostring(key)) end
+            if saveKey then DarkyX._KsWriteKey(fileName,tostring(key)) end
         end
         local function loadKeyValue()
-            if not saveKey or type(readfile)~="function" or type(isfile)~="function" or not isfile(fileName..".txt") then return nil end
-            local ok,value=pcall(readfile,fileName..".txt")
-            return ok and value or nil
+            if not saveKey then return nil end
+            local value=DarkyX._KsReadKey(fileName)
+            if value then return value end
+            -- keys saved by older versions: <FileName>.txt in the workspace root
+            if type(readfile)=="function" and type(isfile)=="function" then
+                local okFile,exists=pcall(isfile,fileName..".txt")
+                if okFile and exists then
+                    local okRead,legacy=pcall(readfile,fileName..".txt")
+                    if okRead and type(legacy)=="string" and legacy~="" then return legacy end
+                end
+            end
+            return nil
         end
         local unlocked=false
         local function unlock(message)
@@ -9703,6 +9714,7 @@ local function createWindowImpl(self, config)
 
     DarkyX._Window = window
     DarkyX.CurrentTheme = theme -- key system / notifications read this when no window theme is passed
+    if DarkyX._RememberTheme then pcall(DarkyX._RememberTheme, config.theme) end -- the next run's key system starts in this theme
 
     -- INTRO: the first time the interface shows, a small rounded rectangle fades in at the
     -- middle of the screen, then it smoothly EXPANDS into the full interface. No border, no overshoot, no bounce.
@@ -10109,6 +10121,10 @@ end
 --   PlatoboostAPI  { Type = "Platoboost", ServiceId = 1234, Sercet = "your secret" }
 --                  Get Key copies a link Platoboost generates for the player, Continue verifies the key.
 --                  (optional: UseNonce = false, Host = "...", OnMessage = function(message) end)
+--   Theme          "cobalt" / "red" / ...: the theme of the key screen + its notifications. Without it the key screen follows
+--                  DarkyX:SetTheme(...), a window that already exists, or the theme your last CreateWindow used.
+--   SaveKey        also repairs itself: folder DarkyX/Keys first, workspace root as a fallback; a saved key that cannot be
+--                  verified right now (offline / rate limited) is shown in the input again instead of being lost.
 --   Callback       function(key) run when the key is accepted
 --   OnCancel       function() run when the X is pressed
 --   Yield          default true: the call waits until the key is accepted.
@@ -10361,10 +10377,16 @@ local lEncode, lDecode, lDigest = a3, aw, Z;
 end
 
 -- returns a platoboost object, or nil + error message when the config is wrong
+--   Verify(key)  -> true            or  false, message
+--   GetLink()    -> true, link      or  false, message
+-- Every request tries api.platoboost.com first and api.platoboost.net second (and the other way round once one of them
+-- failed), so a blocked / unreachable host no longer means "could not reach Platoboost".
 local function ksPlatoboost(cfg)
+    if type(cfg) ~= "table" then return nil, "Platoboost settings are missing." end
     local serviceId = tonumber(cfg.ServiceId or cfg.serviceId or cfg.ServiceID or cfg.Service or cfg.service)
     if not serviceId then return nil, "Platoboost ServiceId is missing (it must be a number)." end
     local secret = cfg.Sercet or cfg.Secret or cfg.secret or cfg.sercet
+    if secret ~= nil then secret = tostring(secret) end
     local useNonce = not (cfg.UseNonce == false or cfg.useNonce == false)
     if useNonce and (type(secret) ~= "string" or secret == "") then
         return nil, "Platoboost Sercet is missing (or set UseNonce = false)."
@@ -10373,7 +10395,9 @@ local function ksPlatoboost(cfg)
     local crypto = ksCrypto()
     local lEncode, lDecode, lDigest = crypto.encode, crypto.decode, crypto.digest
 
-    local host = "https://api.platoboost.com"
+    local hosts = {"https://api.platoboost.com", "https://api.platoboost.net"}
+    if cfg.Host and tostring(cfg.Host) ~= "" then hosts = {(tostring(cfg.Host):gsub("/+$", ""))} end
+    local hostIndex = 1 -- the host that worked last
     local onMessageCallback = type(cfg.OnMessage) == "function" and cfg.OnMessage or nil
     local lastMessage = nil
 
@@ -10408,46 +10432,55 @@ local function ksPlatoboost(cfg)
         return (tostring(text):gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", string.byte(c)) end))
     end
 
-    -- run a function once; anybody else asking meanwhile waits for it
-    local function once(fn)
-        local state = 0
-        return function()
-            if state == 2 then return end
-            if state == 1 then
-                while state == 1 do task.wait(0.05) end
-                return
+    -- send one request: host 1, and if it cannot be reached (or answers with something that is not a normal Platoboost
+    -- answer) host 2. Returns the response table, or nil + a reason.
+    local function send(path, options)
+        local req = getRequest()
+        if not req then return nil, "your executor has no HTTP request function." end
+        local reason = "could not reach Platoboost."
+        local fallbackResponse
+        for attempt = 0, #hosts - 1 do
+            local index = ((hostIndex - 1 + attempt) % #hosts) + 1
+            local packet = {Url = hosts[index] .. path, Method = options.Method or "GET"}
+            if options.Body then packet.Body = options.Body end
+            if options.Headers then packet.Headers = options.Headers end
+            local ok, response = pcall(req, packet)
+            if ok and type(response) == "table" then
+                local status = tonumber(response.StatusCode or response.Status)
+                if status == 200 or status == 429 then
+                    hostIndex = index
+                    return response
+                end
+                fallbackResponse = fallbackResponse or response -- some other status: try the next host, keep this one
+            elseif not ok then
+                reason = "could not reach Platoboost (" .. tostring(response):sub(1, 80) .. ")."
             end
-            state = 1
-            pcall(fn)
-            state = 2
         end
+        if fallbackResponse then return fallbackResponse end
+        return nil, reason
     end
 
-    -- pick host: .com unless it is unreachable (then .net)
-    local ensureHost = once(function()
-        if cfg.Host then host = tostring(cfg.Host):gsub("/+$", ""); return end
-        local req = getRequest()
-        if not req then return end
-        local ok, response = pcall(req, {Url = host .. "/public/connectivity", Method = "GET"})
-        local status = ok and type(response) == "table" and response.StatusCode or nil
-        if status ~= 200 and status ~= 429 then host = "https://api.platoboost.net" end
-    end)
-
+    -- sanity check from the template: two nonces must never repeat
     local function generateNonce()
         local text = ""
         for _ = 1, 16 do text = text .. string.char(math.floor(math.random() * 26) + 97) end
         return text
     end
-
-    -- sanity check from the template: two nonces must never repeat
-    local nonceBroken = false
-    local ensureNonce = once(function()
+    local nonceState, nonceBroken = 0, false
+    local function ensureNonce()
+        if nonceState == 2 then return end
+        if nonceState == 1 then
+            while nonceState == 1 do task.wait(0.05) end
+            return
+        end
+        nonceState = 1
         for _ = 1, 5 do
             local first = generateNonce()
             task.wait(0.2)
-            if generateNonce() == first then nonceBroken = true; return end
+            if generateNonce() == first then nonceBroken = true; break end
         end
-    end)
+        nonceState = 2
+    end
 
     local function checkHash(hash, nonce)
         if not useNonce then return true end
@@ -10456,7 +10489,7 @@ local function ksPlatoboost(cfg)
     end
 
     local function decodeBody(response)
-        local ok, decoded = pcall(lDecode, response.Body)
+        local ok, decoded = pcall(lDecode, tostring(response.Body or ""))
         if ok and type(decoded) == "table" then return decoded end
         return nil
     end
@@ -10466,16 +10499,12 @@ local function ksPlatoboost(cfg)
     local linkBusy = false
 
     local function fetchLink()
-        local req = getRequest()
-        if not req then return fail("your executor has no HTTP request function.") end
-        ensureHost()
-        local ok, response = pcall(req, {
-            Url = host .. "/public/start",
+        local response, reason = send("/public/start", {
             Method = "POST",
             Body = lEncode({service = serviceId, identifier = getIdentifier()}),
             Headers = {["Content-Type"] = "application/json"},
         })
-        if not ok or type(response) ~= "table" then return fail("could not reach Platoboost.") end
+        if not response then return fail(reason) end
         if response.StatusCode == 200 then
             local decoded = decodeBody(response)
             if decoded and decoded.success == true and type(decoded.data) == "table" and decoded.data.url then
@@ -10487,7 +10516,7 @@ local function ksPlatoboost(cfg)
         elseif response.StatusCode == 429 then
             return fail("you are being rate limited, please wait 20 seconds and try again.")
         end
-        return fail("failed to cache link.")
+        return fail("failed to cache link (HTTP " .. tostring(response.StatusCode) .. ").")
     end
 
     -- returns true, link   or   false, message
@@ -10498,20 +10527,21 @@ local function ksPlatoboost(cfg)
         local ok, success, value = pcall(fetchLink)
         linkBusy = false
         if ok then return success, value end
+        Security.log("[DarkyX] Platoboost link error: " .. tostring(success))
         return fail("failed to cache link.")
     end
 
     -- ---------------------------------------------------------------- key
-    local function redeemKey(key, req)
+    local function redeemKey(key)
         local nonce = generateNonce()
         local body = {identifier = getIdentifier(), key = key}
         if useNonce then body.nonce = nonce end
-        local response = req({
-            Url = host .. "/public/redeem/" .. tostring(serviceId),
+        local response, reason = send("/public/redeem/" .. tostring(serviceId), {
             Method = "POST",
             Body = lEncode(body),
             Headers = {["Content-Type"] = "application/json"},
         })
+        if not response then return fail(reason) end
         if response.StatusCode == 200 then
             local decoded = decodeBody(response)
             if not decoded then return fail("server returned an invalid response, please try again later.") end
@@ -10531,21 +10561,21 @@ local function ksPlatoboost(cfg)
     end
 
     local sending = false
-    local function doVerify(key, req)
+    local function doVerify(key)
         ensureNonce()
         if useNonce and nonceBroken then return fail("platoboost nonce error.") end
-        ensureHost()
         local nonce = generateNonce()
-        local endpoint = host .. "/public/whitelist/" .. tostring(serviceId)
+        local path = "/public/whitelist/" .. tostring(serviceId)
             .. "?identifier=" .. getIdentifier() .. "&key=" .. urlEncode(key)
-        if useNonce then endpoint = endpoint .. "&nonce=" .. nonce end
-        local response = req({Url = endpoint, Method = "GET"})
+        if useNonce then path = path .. "&nonce=" .. nonce end
+        local response, reason = send(path, {Method = "GET"})
+        if not response then return fail(reason) end
         if response.StatusCode == 200 then
             local decoded = decodeBody(response)
             if not decoded then return fail("server returned an invalid response, please try again later.") end
             if decoded.success == true and type(decoded.data) == "table" then
                 if decoded.data.valid == true then return checkHash(decoded.data.hash, nonce) end
-                if key:sub(1, 4) == "KEY_" then return redeemKey(key, req) end
+                if key:sub(1, 4) == "KEY_" then return redeemKey(key) end
                 return fail("key is invalid.")
             end
             return fail(decoded.message or "key is invalid.")
@@ -10559,13 +10589,12 @@ local function ksPlatoboost(cfg)
     local function verifyKey(key)
         key = tostring(key or "")
         if sending then return fail("a request is already being sent, please slow down.") end
-        local req = getRequest()
-        if not req then return fail("your executor has no HTTP request function.") end
         sending = true
-        local ok, success, message = pcall(doVerify, key, req)
+        local ok, success, message = pcall(doVerify, key)
         sending = false
         if ok then return success, message end
-        return fail("could not verify the key, please try again.")
+        Security.log("[DarkyX] Platoboost verify error: " .. tostring(success))
+        return fail("could not verify the key (" .. tostring(success):sub(1, 80) .. ").")
     end
 
     return {
@@ -10575,6 +10604,43 @@ local function ksPlatoboost(cfg)
         Prefetch = function() pcall(getLink); pcall(ensureNonce) end,
         LastMessage = function() return lastMessage end,
     }
+end
+DarkyX._KsPlatoboost = ksPlatoboost -- the window's own key panel (Window:CreateKeySystem) uses the same implementation
+
+-- Saved keys (SaveKey = true): the folder DarkyX/Keys first, the workspace root as a fallback (some executors have no
+-- folder functions, or refuse the folder). Both calls never error.
+function DarkyX._KsWriteKey(name, key)
+    if type(writefile) ~= "function" or type(key) ~= "string" or key == "" then return false end
+    name = tostring(name or ""):gsub("[^%w_%-]", "")
+    if name == "" then name = "Key" end
+    local paths = {ksSavePath(name), "DarkyX_Key_" .. name .. ".key"}
+    for index, path in ipairs(paths) do
+        if index == 1 or path ~= paths[1] then
+            local ok = pcall(writefile, path, key)
+            if ok then return true, path end
+        end
+    end
+    return false
+end
+
+function DarkyX._KsReadKey(name)
+    if type(readfile) ~= "function" or type(isfile) ~= "function" then return nil end
+    name = tostring(name or ""):gsub("[^%w_%-]", "")
+    if name == "" then name = "Key" end
+    local paths = {ksSavePath(name), "DarkyX_Key_" .. name .. ".key"}
+    for index, path in ipairs(paths) do
+        if index == 1 or path ~= paths[1] then
+            local okExists, exists = pcall(isfile, path)
+            if okExists and exists then
+                local okRead, text = pcall(readfile, path)
+                if okRead and type(text) == "string" then
+                    text = text:gsub("^%s+", ""):gsub("%s+$", "")
+                    if text ~= "" then return text, path end
+                end
+            end
+        end
+    end
+    return nil
 end
 
 function DarkyX:CreatekeySystem(config)
@@ -10683,20 +10749,16 @@ function DarkyX:CreatekeySystem(config)
     DarkyX._KeyDenied = false -- a new key attempt starts: nothing is denied yet
     DarkyX._KeyGate = system
 
-    -- previously saved key
+    -- previously saved key (folder DarkyX/Keys, workspace root as a fallback). If it cannot be verified right now (offline,
+    -- rate limited, expired) the key stays on disk and is put into the input so the player only presses Continue.
     local saveName = tostring(settings.FileName or title):gsub("[^%w_%-]", "")
     if saveName == "" then saveName = "Key" end
     local savePath = saveKey and ksSavePath(saveName) or nil
-    if savePath and type(isfile) == "function" and type(readfile) == "function" then
-        local okExists, exists = pcall(isfile, savePath)
-        if okExists and exists then
-            local okRead, saved = pcall(readfile, savePath)
-            local savedOk = false
-            if okRead and saved then
-                local okCheck, passed = pcall(validate, saved)
-                savedOk = okCheck and passed == true
-            end
-            if savedOk then
+    if saveKey then
+        local saved = DarkyX._KsReadKey(saveName)
+        if saved then
+            local okCheck, passed, why = pcall(validate, saved)
+            if okCheck and passed == true then
                 system.Passed = true
                 releaseGate()
                 system.Key = ksTrim(saved)
@@ -10707,6 +10769,8 @@ function DarkyX:CreatekeySystem(config)
                 if settings.Yield == false then return system end
                 return true, system
             end
+            system.SavedKey = saved
+            system.SavedNote = okCheck and tostring(why or "Your saved key could not be verified.") or "Your saved key could not be verified."
         end
     end
 
@@ -10967,6 +11031,10 @@ function DarkyX:CreatekeySystem(config)
             status.Text = text or ""
             status.TextColor3 = color or theme.Muted
         end
+        if system.SavedKey and system.SavedKey ~= "" then -- the saved key is shown again, nothing to type
+            input.Text = system.SavedKey
+            setStatus((system.SavedNote or "Your saved key could not be verified.") .. " Press Continue to try again.", theme.Muted)
+        end
 
         -- slide-down link list (MultiURL): another inset well that grows the panel
         local shown = math.min(#urls, 4)
@@ -11123,7 +11191,10 @@ function DarkyX:CreatekeySystem(config)
             setStatus("Key accepted!", okColor())
             flashInput(okColor())
             DarkyX:Notify({title = "Key accepted", content = "Welcome! Loading your UI...", icon = "check", duration = 3}, theme)
-            if savePath and type(writefile) == "function" then pcall(writefile, savePath, key) end
+            if saveKey then
+                local savedOk = DarkyX._KsWriteKey(saveName, key)
+                if not savedOk then Security.log("[DarkyX] The key could not be saved (writefile is not available or refused the file).") end
+            end
             task.wait(0.22)
             closeUI()
             system.Passed = true
@@ -11151,7 +11222,11 @@ function DarkyX:CreatekeySystem(config)
             busy = true
             local key = Security.cleanKey(input.Text, 512)
             if plato and key ~= "" then setStatus("Checking your key...", theme.Muted) end
-            local ok, message = validate(key)
+            local okValidate, ok, message = pcall(validate, key) -- a network / code error can never leave the button stuck
+            if not okValidate then
+                Security.log("[DarkyX] Key check error: " .. tostring(ok))
+                ok, message = false, "Something went wrong while checking the key. Please try again."
+            end
             if closing then busy = false; return end
             if ok then
                 limiter.success()
@@ -11314,6 +11389,35 @@ function DarkyX:CreatekeySystem(config)
     return true, system
 end
 DarkyX.CreateKeySystem = DarkyX.CreatekeySystem
+
+-- The key system / notifications that are created BEFORE the window cannot know the window's theme yet. So CreateWindow
+-- remembers its theme name (in this session and, when writefile exists, in DarkyX/LastTheme.txt) and the NEXT run starts the
+-- key system + its notifications in that theme. Exact control: DarkyX:SetTheme("cobalt") or CreatekeySystem({ Theme = "cobalt" }).
+function DarkyX._RememberTheme(name)
+    if type(name) ~= "string" then return end
+    name = string.lower((name:gsub("^%s+", ""):gsub("%s+$", "")))
+    if not Themes[name] then return end
+    pcall(function() if type(getgenv) == "function" then getgenv().__DarkyXTheme = name end end)
+    pcall(function()
+        if type(writefile) ~= "function" then return end
+        if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder("DarkyX") then makefolder("DarkyX") end
+        if type(isfile) == "function" and type(readfile) == "function" and isfile("DarkyX/LastTheme.txt") and readfile("DarkyX/LastTheme.txt") == name then return end
+        writefile("DarkyX/LastTheme.txt", name)
+    end)
+end
+do
+    local remembered
+    pcall(function() if type(getgenv) == "function" then remembered = getgenv().__DarkyXTheme end end)
+    if type(remembered) ~= "string" then
+        pcall(function()
+            if type(isfile) == "function" and type(readfile) == "function" and isfile("DarkyX/LastTheme.txt") then remembered = readfile("DarkyX/LastTheme.txt") end
+        end)
+    end
+    if type(remembered) == "string" then
+        remembered = string.lower((remembered:gsub("^%s+", ""):gsub("%s+$", "")))
+        if Themes[remembered] and DarkyX.CurrentTheme == nil then DarkyX.CurrentTheme = Themes[remembered] end
+    end
+end
 
 -- DarkyX:SetTheme("cobalt") -> default theme for the key system and notifications that are created BEFORE the window
 function DarkyX.SetTheme(a, b)
