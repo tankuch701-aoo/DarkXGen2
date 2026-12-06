@@ -1161,9 +1161,85 @@ local function makeDrag(handle, target, onClick, onDragEnd, opts)
 end
 
 local function autoCanvas(scrollingFrame, layout)
+    -- A frame with AutomaticCanvasSize already sizes its canvas by itself. Writing CanvasSize on top of it as well made
+    -- the two fight (extra blank space, a canvas that jumped while elements changed size = rough / stuck scrolling).
+    if scrollingFrame.AutomaticCanvasSize ~= Enum.AutomaticSize.None then return end
     layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
         local size = layout.AbsoluteContentSize
         scrollingFrame.CanvasSize = UDim2.fromOffset(0, size.Y + 12)
+    end)
+end
+
+-- Smooth mouse-wheel scrolling. The engine moves the page in hard steps; this catches each wheel step (only when the
+-- page itself moved because of the wheel: a dropdown list that consumed the wheel does not move the page), puts the
+-- page back and glides to the new place instead. Touch / drag / scroll bar / code-driven moves are NOT touched.
+-- (kept as a field of DarkyX, not a local: the main chunk is close to Lua's 200-locals limit)
+function DarkyX._SmoothScroll(page)
+    if not page or not UserInputService.MouseEnabled then return end
+    local RunService = game:GetService("RunService")
+    local STEP_SCALE = 1.0 -- 1 = the same distance as the normal wheel step, just animated
+    local wheelAt = -1
+    local shown = page.CanvasPosition.Y -- the position we know about (last written / last seen)
+    local lastWritten = shown
+    local target = shown
+    local gliding, stepConnection = false, nil
+
+    local function stopGlide()
+        gliding = false
+        if stepConnection then stepConnection:Disconnect(); stepConnection = nil end
+    end
+    local function write(y)
+        lastWritten = y
+        shown = y
+        page.CanvasPosition = Vector2.new(0, y)
+    end
+    local function startGlide()
+        if gliding then return end
+        gliding = true
+        stepConnection = RunService.Heartbeat:Connect(function(dt)
+            if not page.Parent then stopGlide() return end
+            local current = page.CanvasPosition.Y
+            if math.abs(current - lastWritten) > 0.6 then -- somebody else moved the page (touch drag / code): let go
+                shown, target = current, current
+                stopGlide()
+                return
+            end
+            local nextY = current + (target - current) * (1 - math.exp(-dt * 14))
+            if math.abs(target - nextY) < 0.4 then nextY = target end
+            write(nextY)
+            local actual = page.CanvasPosition.Y
+            if math.abs(actual - nextY) > 0.6 then -- the engine clamped it (top / bottom reached)
+                shown, target = actual, actual
+                lastWritten = actual
+                stopGlide()
+            elseif nextY == target then
+                stopGlide()
+            end
+        end)
+    end
+
+    local wheelConnection = UserInputService.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseWheel then wheelAt = os.clock() end
+    end)
+    page:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+        local y = page.CanvasPosition.Y
+        if math.abs(y - lastWritten) < 0.05 then return end -- our own write
+        if os.clock() - wheelAt < 0.06 and math.abs(y - shown) > 0.5 then
+            -- the wheel moved the page by one step: undo the jump, glide there instead
+            local delta = (y - shown) * STEP_SCALE
+            local base = gliding and target or shown
+            write(shown)
+            target = math.max(base + delta, 0)
+            startGlide()
+        else
+            shown, lastWritten = y, y
+            target = y
+            if gliding then stopGlide() end
+        end
+    end)
+    page.Destroying:Connect(function()
+        stopGlide()
+        wheelConnection:Disconnect()
     end)
 end
 
@@ -1542,270 +1618,7 @@ local function setTextPair(holder, name, description, theme, y, widthOffset, z, 
 end
 
 -- ---------------------------------------------------------------------
--- Notifications: independent of the window. DarkyX:Notify({...}) works
--- before CreateWindow, while the LoadingTitle plays and behind the key system.
---   title / content / duration / icon
--- ---------------------------------------------------------------------
-local notifyLayer
-
-local function getNotifyLayer()
-    if notifyLayer and notifyLayer.Parent and notifyLayer.Parent.Parent then
-        return notifyLayer
-    end
-    Security.currentKey = "notifications"
-    pcall(Security.purge, "notifications") -- running the script again replaces the old notification layer
-    local gui = Security.createScreenGui(Security.randomString(14), 1001)
-    notifyLayer = new("Frame", {
-        Name = "Layer",
-        BackgroundTransparency = 1,
-        AnchorPoint = Vector2.new(1, 0),
-        Position = UDim2.new(1, -14, 0, 76),
-        Size = UDim2.fromOffset(320, 300),
-        ZIndex = 180,
-    }, gui)
-    new("UIListLayout", {
-        Padding = UDim.new(0, 8),
-        HorizontalAlignment = Enum.HorizontalAlignment.Right,
-        SortOrder = Enum.SortOrder.LayoutOrder,
-        VerticalAlignment = Enum.VerticalAlignment.Top,
-    }, notifyLayer)
-    return notifyLayer
-end
-
-local notifyCounter = 0
-
--- Notification (full form):
---   window:Notify({
---       Title    = "Auto-saved",
---       Content  = "Your configuration was saved.",
---       Icon     = "rbxassetid://0",        -- a lucide name or an asset id; nil / "rbxassetid://0" = no icon
---       Duration = 5,                       -- seconds (the countdown runs over this time)
---       Callback = function(profile) end,   -- runs when the user CLICKS the notification
---       OnClose  = function(profile) end,   -- optional: runs once when it disappears (click or timeout)
---   })
--- profile = {Title, Content, Icon, Duration, Clicked, Closed, Card, Dismiss()}.  Notify returns the same profile.
--- The short lowercase keys (title / content / icon / duration / callback) keep working.
-local function buildNotification(state, notification, themeOverride)
-    local theme = getTheme(themeOverride or notification.theme or (DarkyX._Window and DarkyX._Window.Theme) or DarkyX.CurrentTheme or "default")
-    local duration = tonumber(notification.duration or notification.Duration or notification.time) or 4
-    duration = math.max(duration, 0.5)
-    local lightUi = isLightTheme(theme)
-    local W, H = 300, 68
-
-    notifyCounter += 1
-    -- holder sits in the list layout; the card inside it slides, so the stack can glide smoothly
-    local holder = new("Frame", {
-        Name = "Notification",
-        BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(W, 0),
-        LayoutOrder = notifyCounter,
-        ZIndex = 181,
-    }, getNotifyLayer())
-    state.holder = holder
-    local card = new("CanvasGroup", {
-        BackgroundColor3 = lightUi and theme.Panel2 or Color3.fromRGB(33, 33, 36),
-        BorderSizePixel = 0,
-        GroupTransparency = 1,
-        Position = UDim2.fromOffset(46, 0),
-        Size = UDim2.fromOffset(W, H),
-        ZIndex = 181,
-    }, holder)
-    corner(card, UDim.new(0, 14)) -- no border: the soft top light and the dark surface do the work
-    local sheen = new("Frame", {
-        Name = "Sheen", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Active = false,
-        Size = UDim2.fromScale(1, 1), ZIndex = 182,
-    }, card)
-    new("UIGradient", {
-        Rotation = 90,
-        Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, lightUi and 0.55 or 0.92),
-            NumberSequenceKeypoint.new(0.7, 1),
-            NumberSequenceKeypoint.new(1, 1),
-        }),
-    }, sheen)
-
-    local iconValue = notification.Icon
-    if iconValue == nil then iconValue = notification.icon end
-    do -- "rbxassetid://0", "0", 0 and "" mean: no icon
-        local text = string.lower((tostring(iconValue or ""):gsub("%s", "")))
-        if text == "" or text == "0" or text == "rbxassetid://0" then iconValue = nil end
-    end
-    local icon = iconValue ~= nil and makeIcon(card, iconValue, 20, theme.Text, 184) or nil
-    if icon then icon.Position = UDim2.fromOffset(14, 14) end
-    local left = icon and 44 or 14
-    new("TextLabel", {
-        BackgroundTransparency = 1,
-        Text = tostring(notification.title or notification.Title or "Notification"),
-        TextColor3 = theme.Text, Font = Enum.Font.GothamBold, TextSize = 12,
-        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-        Position = UDim2.fromOffset(left, 11), Size = UDim2.new(1, -left - 52, 0, 18), ZIndex = 184,
-    }, card)
-    new("TextLabel", {
-        BackgroundTransparency = 1,
-        Text = tostring(notification.content or notification.Content or ""),
-        TextColor3 = theme.Muted, Font = Enum.Font.Gotham, TextSize = 10, TextWrapped = true,
-        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-        Position = UDim2.fromOffset(left, 31), Size = UDim2.new(1, -left - 12, 0, 28), ZIndex = 184,
-    }, card)
-
-    -- countdown: seconds left (top right). (No coloured line / progress bar at the bottom.)
-    local countdown = new("TextLabel", {
-        BackgroundTransparency = 1, Text = string.format("%ds", math.ceil(duration)),
-        TextColor3 = theme.Muted, Font = Enum.Font.GothamMedium, TextSize = 10,
-        TextXAlignment = Enum.TextXAlignment.Right,
-        AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 12), Size = UDim2.fromOffset(40, 14), ZIndex = 184,
-    }, card)
-    local clickCatcher = new("TextButton", {
-        BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
-        Size = UDim2.fromScale(1, 1), ZIndex = 190,
-    }, card)
-
-    local closed = false
-    local callback = notification.Callback
-    if callback == nil then callback = notification.callback end
-    if callback == nil then callback = notification.OnClick end
-    local onClose = notification.OnClose
-    if onClose == nil then onClose = notification.onClose end
-    local profile = {
-        Title = tostring(notification.title or notification.Title or "Notification"),
-        Content = tostring(notification.content or notification.Content or ""),
-        Icon = iconValue,
-        Duration = duration,
-        Clicked = false,
-        Closed = false,
-        Card = card,
-    }
-    local function dismiss()
-        if closed then return end
-        closed = true
-        profile.Closed = true
-        if typeof(onClose) == "function" then Security.spawn(onClose, profile) end
-        tween(card, 0.28, {Position = UDim2.fromOffset(46, 0), GroupTransparency = 1}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-        task.delay(0.24, function()
-            if holder.Parent then tween(holder, 0.26, {Size = UDim2.fromOffset(W, 0)}, Enum.EasingStyle.Quint) end
-        end)
-        task.delay(0.52, function()
-            if holder.Parent then holder:Destroy() end
-        end)
-    end
-    function profile:Dismiss() dismiss() end
-    profile.Destroy = profile.Dismiss
-    clickCatcher.MouseButton1Click:Connect(function()
-        if closed then return end
-        profile.Clicked = true
-        if typeof(callback) == "function" then Security.spawn(callback, profile) end
-        dismiss()
-    end)
-
-    -- smooth appear: the stack opens up, the card slides in from the right while fading in
-    tween(holder, 0.26, {Size = UDim2.fromOffset(W, H)}, Enum.EasingStyle.Quint)
-    tween(card, 0.42, {Position = UDim2.fromOffset(0, 0), GroupTransparency = 0}, Enum.EasingStyle.Quint)
-
-    task.spawn(function()
-        local finish = os.clock() + duration
-        while not closed and holder.Parent do
-            local remaining = finish - os.clock()
-            if remaining <= 0 then break end
-            countdown.Text = string.format("%ds", math.ceil(remaining))
-            task.wait(0.1)
-        end
-        dismiss()
-    end)
-    return profile
-end
-
--- Last-resort notification: plain Instance.new + pcall'd property sets, so a notification is ALWAYS shown.
-local function buildSimpleNotification(notification, themeOverride)
-    local theme = getTheme(themeOverride or notification.theme or DarkyX.CurrentTheme or "default")
-    local function make(class, props, parent)
-        local object = Instance.new(class)
-        for key, value in pairs(props) do pcall(function() object[key] = value end) end
-        if parent then pcall(function() object.Parent = parent end) end
-        return object
-    end
-    local duration = math.max(tonumber(notification.duration or notification.Duration or notification.time) or 4, 0.5)
-    local gui = Security.createScreenGui(Security.randomString(14), 1001)
-    local card = make("Frame", {
-        BackgroundColor3 = theme.Panel, BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 0),
-        Position = UDim2.new(1, -14, 0, 76), Size = UDim2.fromOffset(300, 68), ZIndex = 181,
-    }, gui)
-    make("UICorner", {CornerRadius = squareRadius(UDim.new(0, 14))}, card)
-    make("TextLabel", {
-        BackgroundTransparency = 1, Text = tostring(notification.title or notification.Title or "Notification"),
-        TextColor3 = theme.Text, Font = Enum.Font.GothamBold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
-        Position = UDim2.fromOffset(14, 11), Size = UDim2.new(1, -28, 0, 18), ZIndex = 182,
-    }, card)
-    make("TextLabel", {
-        BackgroundTransparency = 1, Text = tostring(notification.content or notification.Content or ""),
-        TextColor3 = theme.Muted, Font = Enum.Font.Gotham, TextSize = 10, TextWrapped = true,
-        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-        Position = UDim2.fromOffset(14, 31), Size = UDim2.new(1, -28, 0, 28), ZIndex = 182,
-    }, card)
-    local profile = {Title = tostring(notification.title or notification.Title or ""), Closed = false, Clicked = false, Card = card}
-    function profile:Dismiss()
-        if profile.Closed then return end
-        profile.Closed = true
-        pcall(function() gui:Destroy() end)
-    end
-    profile.Destroy = profile.Dismiss
-    task.delay(duration, function() profile:Dismiss() end)
-    return profile
-end
-
--- Public entry: runs protected. An error while building can never reach (and break) the script that called Notify.
--- Gen 2: while a LoadingTitle plays, popups are HELD. They show right when it is ready (together with the UI / floating button).
-DarkyX._NotifyHolds = 0
-DarkyX._NotifyQueue = {}
-function DarkyX._HoldNotifications()
-    DarkyX._NotifyHolds = DarkyX._NotifyHolds + 1
-end
-function DarkyX._ReleaseNotifications()
-    DarkyX._NotifyHolds = math.max(DarkyX._NotifyHolds - 1, 0)
-    if DarkyX._NotifyHolds > 0 then return end
-    local queue = DarkyX._NotifyQueue
-    DarkyX._NotifyQueue = {}
-    for _, item in ipairs(queue) do
-        if not item.Stub.Cancelled then
-            item.Stub.Real = DarkyX:Notify(item.Notification, item.Theme)
-        end
-    end
-end
-
-function DarkyX:Notify(notification, themeOverride)
-    if type(self) == "table" and self ~= DarkyX and notification == nil then
-        notification, self = self, DarkyX -- called with a dot: DarkyX.Notify({...})
-    end
-    if type(notification) ~= "table" then notification = {content = notification} end
-    notification = ci(notification)
-
-    if DarkyX._NotifyHolds > 0 then
-        -- the LoadingTitle is still playing: keep the popup for later (the returned profile still works: Dismiss() cancels it)
-        local stub = {Title = tostring(notification.title or notification.Title or ""), Content = tostring(notification.content or notification.Content or ""), Closed = false, Clicked = false}
-        function stub.Dismiss()
-            stub.Cancelled = true
-            if stub.Real and stub.Real.Dismiss then pcall(stub.Real.Dismiss) end
-        end
-        stub.Destroy = stub.Dismiss
-        table.insert(DarkyX._NotifyQueue, {Notification = notification, Theme = themeOverride, Stub = stub})
-        return stub
-    end
-
-    local state = {}
-    local ok, result = xpcall(buildNotification, debug.traceback, state, notification, themeOverride)
-    if ok and result then return result end
-
-    -- the full card failed: remove what was half built, say why, show the simple card instead
-    Security.log("[DarkyX] Notify (full) failed, showing the simple notification instead. Cause:\n" .. tostring(result))
-    if state.holder then pcall(function() state.holder:Destroy() end) end
-    local ok2, result2 = xpcall(buildSimpleNotification, debug.traceback, notification, themeOverride)
-    if ok2 and result2 then return result2 end
-    Security.log("[DarkyX] Notify failed:\n" .. tostring(result2))
-    return {Title = "", Content = "", Closed = true, Clicked = false, Dismiss = function() end, Destroy = function() end}
-end
-DarkyX.Notification = DarkyX.Notify
-
--- ---------------------------------------------------------------------
--- GEN 2 SHARED LOOK for popup / Delete UI popup / key system:
+-- GEN 2 SHARED LOOK for popup / Delete UI popup / key system / NOTIFICATIONS:
 --   * headerAccent(theme): GREEN on the Default theme, the theme's own accent (Accent) on every other theme
 --   * litBorder(object):   the new button border (bright on top, fading down)
 --   * makeHeaderBar(...):  the 3D header bar (gradient + soft white light + gloss + bright top edge + dark bottom edge)
@@ -1871,6 +1684,293 @@ local function makeHeaderBar(parent, height, z, theme, lightUi, withEffect)
     }, bar)
     return bar
 end
+
+-- ---------------------------------------------------------------------
+-- Notifications: independent of the window. DarkyX:Notify({...}) works
+-- before CreateWindow, while the LoadingTitle plays and behind the key system.
+--   title / content / duration / icon
+-- ---------------------------------------------------------------------
+local notifyLayer
+
+local function getNotifyLayer()
+    if notifyLayer and notifyLayer.Parent and notifyLayer.Parent.Parent then
+        return notifyLayer
+    end
+    Security.currentKey = "notifications"
+    pcall(Security.purge, "notifications") -- running the script again replaces the old notification layer
+    local gui = Security.createScreenGui(Security.randomString(14), 1001)
+    notifyLayer = new("Frame", {
+        Name = "Layer",
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, -14, 0, 76),
+        Size = UDim2.fromOffset(320, 600),
+        ZIndex = 180,
+    }, gui)
+    new("UIListLayout", {
+        Padding = UDim.new(0, 8),
+        HorizontalAlignment = Enum.HorizontalAlignment.Right,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        VerticalAlignment = Enum.VerticalAlignment.Top,
+    }, notifyLayer)
+    return notifyLayer
+end
+
+local notifyCounter = 0
+
+-- Notification (full form):
+--   window:Notify({
+--       Title    = "Auto-saved",
+--       Content  = "Your configuration was saved.",
+--       Icon     = "rbxassetid://0",        -- a lucide name or an asset id; nil / "rbxassetid://0" = no icon
+--       Duration = 5,                       -- seconds (the countdown runs over this time)
+--       Callback = function(profile) end,   -- runs when the user CLICKS the notification
+--       OnClose  = function(profile) end,   -- optional: runs once when it disappears (click or timeout)
+--   })
+-- profile = {Title, Content, Icon, Duration, Clicked, Closed, Card, Dismiss()}.  Notify returns the same profile.
+-- The short lowercase keys (title / content / icon / duration / callback) keep working.
+local function buildNotification(state, notification, themeOverride)
+    local theme = getTheme(themeOverride or notification.theme or (DarkyX._Window and DarkyX._Window.Theme) or DarkyX.CurrentTheme or "default")
+    local duration = tonumber(notification.duration or notification.Duration or notification.time) or 4
+    duration = math.max(duration, 0.5)
+    local lightUi = isLightTheme(theme)
+    local W, HEAD = 300, 30 -- HEAD = the 3D header bar (green on the Default theme, the theme accent on every other theme)
+    local titleText = tostring(notification.title or notification.Title or "Notification")
+    local contentText = tostring(notification.content or notification.Content or "")
+
+    -- the card grows with its text (long messages are no longer cut off)
+    local bodyH = 0
+    if contentText ~= "" then
+        bodyH = 14
+        pcall(function()
+            bodyH = TextService:GetTextSize(contentText, 10, Enum.Font.Gotham, Vector2.new(W - 28, 1000)).Y + 2
+        end)
+        bodyH = math.clamp(bodyH, 14, 96)
+    end
+    local H = HEAD + (bodyH > 0 and (10 + bodyH + 12) or 22)
+
+    notifyCounter += 1
+    -- holder sits in the list layout; the card inside it slides, so the stack can glide smoothly
+    local holder = new("Frame", {
+        Name = "Notification",
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(W, 0),
+        LayoutOrder = notifyCounter,
+        ZIndex = 181,
+    }, getNotifyLayer())
+    state.holder = holder
+    local card = new("CanvasGroup", {
+        BackgroundColor3 = lightUi and theme.Panel2 or Color3.fromRGB(26, 26, 29),
+        BorderSizePixel = 0,
+        GroupTransparency = 1,
+        Position = UDim2.fromOffset(46, 0),
+        Size = UDim2.fromOffset(W, H),
+        ZIndex = 181,
+    }, holder)
+    corner(card, UDim.new(0, 14)) -- the canvas group clips the header bar to the rounded corners
+    local sheen = new("Frame", { -- soft top light on the body (under the header)
+        Name = "Sheen", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Active = false,
+        Position = UDim2.fromOffset(0, HEAD), Size = UDim2.new(1, 0, 1, -HEAD), ZIndex = 182,
+    }, card)
+    new("UIGradient", {
+        Rotation = 90,
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, lightUi and 0.55 or 0.94),
+            NumberSequenceKeypoint.new(0.7, 1),
+            NumberSequenceKeypoint.new(1, 1),
+        }),
+    }, sheen)
+
+    -- 3D header top bar: gradient + soft white light + gloss + bright top edge + dark bottom edge
+    makeHeaderBar(card, HEAD, 183, theme, lightUi, true)
+
+    local iconValue = notification.Icon
+    if iconValue == nil then iconValue = notification.icon end
+    do -- "rbxassetid://0", "0", 0 and "" mean: no icon
+        local text = string.lower((tostring(iconValue or ""):gsub("%s", "")))
+        if text == "" or text == "0" or text == "rbxassetid://0" then iconValue = nil end
+    end
+    local icon = iconValue ~= nil and makeIcon(card, iconValue, 16, Color3.new(1, 1, 1), 188) or nil
+    if icon then icon.Position = UDim2.fromOffset(12, (HEAD - 16) / 2) end
+    local left = icon and 36 or 12
+    new("TextLabel", {
+        BackgroundTransparency = 1,
+        Text = titleText,
+        TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+        Position = UDim2.fromOffset(left, 0), Size = UDim2.new(1, -left - 56, 0, HEAD), ZIndex = 188,
+    }, card)
+    if bodyH > 0 then
+        new("TextLabel", {
+            BackgroundTransparency = 1,
+            Text = contentText,
+            TextColor3 = theme.Muted, Font = Enum.Font.Gotham, TextSize = 10, TextWrapped = true,
+            TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+            Position = UDim2.fromOffset(14, HEAD + 10), Size = UDim2.new(1, -28, 0, bodyH), ZIndex = 184,
+        }, card)
+    end
+
+    -- countdown: seconds left, inside the header (top right)
+    local countdown = new("TextLabel", {
+        BackgroundTransparency = 1, Text = string.format("%ds", math.ceil(duration)),
+        TextColor3 = Color3.new(1, 1, 1), TextTransparency = 0.12, Font = Enum.Font.GothamBold, TextSize = 10,
+        TextXAlignment = Enum.TextXAlignment.Right,
+        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0, HEAD / 2), Size = UDim2.fromOffset(44, 14), ZIndex = 188,
+    }, card)
+    local clickCatcher = new("TextButton", {
+        BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
+        Size = UDim2.fromScale(1, 1), ZIndex = 190,
+    }, card)
+
+    local closed = false
+    local callback = notification.Callback
+    if callback == nil then callback = notification.callback end
+    if callback == nil then callback = notification.OnClick end
+    local onClose = notification.OnClose
+    if onClose == nil then onClose = notification.onClose end
+    local profile = {
+        Title = titleText,
+        Content = contentText,
+        Icon = iconValue,
+        Duration = duration,
+        Clicked = false,
+        Closed = false,
+        Card = card,
+    }
+    local function dismiss()
+        if closed then return end
+        closed = true
+        profile.Closed = true
+        if typeof(onClose) == "function" then Security.spawn(onClose, profile) end
+        tween(card, 0.28, {Position = UDim2.fromOffset(46, 0), GroupTransparency = 1}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        task.delay(0.24, function()
+            if holder.Parent then tween(holder, 0.26, {Size = UDim2.fromOffset(W, 0)}, Enum.EasingStyle.Quint) end
+        end)
+        task.delay(0.52, function()
+            if holder.Parent then holder:Destroy() end
+        end)
+    end
+    function profile:Dismiss() dismiss() end
+    profile.Destroy = profile.Dismiss
+    clickCatcher.MouseButton1Click:Connect(function()
+        if closed then return end
+        profile.Clicked = true
+        if typeof(callback) == "function" then Security.spawn(callback, profile) end
+        dismiss()
+    end)
+
+    -- smooth appear: the stack opens up, the card slides in from the right while fading in
+    tween(holder, 0.26, {Size = UDim2.fromOffset(W, H)}, Enum.EasingStyle.Quint)
+    tween(card, 0.42, {Position = UDim2.fromOffset(0, 0), GroupTransparency = 0}, Enum.EasingStyle.Quint)
+
+    task.spawn(function()
+        local finish = os.clock() + duration
+        while not closed and holder.Parent do
+            local remaining = finish - os.clock()
+            if remaining <= 0 then break end
+            countdown.Text = string.format("%ds", math.ceil(remaining))
+            task.wait(0.1)
+        end
+        dismiss()
+    end)
+    return profile
+end
+
+-- Last-resort notification: plain Instance.new + pcall'd property sets, so a notification is ALWAYS shown.
+local function buildSimpleNotification(notification, themeOverride)
+    local theme = getTheme(themeOverride or notification.theme or DarkyX.CurrentTheme or "default")
+    local function make(class, props, parent)
+        local object = Instance.new(class)
+        for key, value in pairs(props) do pcall(function() object[key] = value end) end
+        if parent then pcall(function() object.Parent = parent end) end
+        return object
+    end
+    local duration = math.max(tonumber(notification.duration or notification.Duration or notification.time) or 4, 0.5)
+    local gui = Security.createScreenGui(Security.randomString(14), 1001)
+    local card = make("Frame", {
+        BackgroundColor3 = theme.Panel, BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, -14, 0, 76), Size = UDim2.fromOffset(300, 68), ZIndex = 181,
+    }, gui)
+    make("UICorner", {CornerRadius = squareRadius(UDim.new(0, 14))}, card)
+    local accentColor = headerAccent(theme)
+    local headerBar = make("Frame", { -- same header colour as the full card (green on Default, the accent elsewhere)
+        BackgroundColor3 = accentColor, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 30), ZIndex = 182,
+    }, card)
+    make("UICorner", {CornerRadius = squareRadius(UDim.new(0, 14))}, headerBar)
+    make("Frame", {BackgroundColor3 = accentColor, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 15), Size = UDim2.new(1, 0, 0, 15), ZIndex = 182}, headerBar)
+    make("TextLabel", {
+        BackgroundTransparency = 1, Text = tostring(notification.title or notification.Title or "Notification"),
+        TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
+        Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -28, 0, 30), ZIndex = 184,
+    }, card)
+    make("TextLabel", {
+        BackgroundTransparency = 1, Text = tostring(notification.content or notification.Content or ""),
+        TextColor3 = theme.Muted, Font = Enum.Font.Gotham, TextSize = 10, TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+        Position = UDim2.fromOffset(14, 38), Size = UDim2.new(1, -28, 0, 24), ZIndex = 182,
+    }, card)
+    local profile = {Title = tostring(notification.title or notification.Title or ""), Closed = false, Clicked = false, Card = card}
+    function profile:Dismiss()
+        if profile.Closed then return end
+        profile.Closed = true
+        pcall(function() gui:Destroy() end)
+    end
+    profile.Destroy = profile.Dismiss
+    task.delay(duration, function() profile:Dismiss() end)
+    return profile
+end
+
+-- Public entry: runs protected. An error while building can never reach (and break) the script that called Notify.
+-- Gen 2: while a LoadingTitle plays, popups are HELD. They show right when it is ready (together with the UI / floating button).
+DarkyX._NotifyHolds = 0
+DarkyX._NotifyQueue = {}
+function DarkyX._HoldNotifications()
+    DarkyX._NotifyHolds = DarkyX._NotifyHolds + 1
+end
+function DarkyX._ReleaseNotifications()
+    DarkyX._NotifyHolds = math.max(DarkyX._NotifyHolds - 1, 0)
+    if DarkyX._NotifyHolds > 0 then return end
+    local queue = DarkyX._NotifyQueue
+    DarkyX._NotifyQueue = {}
+    for _, item in ipairs(queue) do
+        if not item.Stub.Cancelled then
+            item.Stub.Real = DarkyX:Notify(item.Notification, item.Theme)
+        end
+    end
+end
+
+function DarkyX:Notify(notification, themeOverride)
+    if type(self) == "table" and self ~= DarkyX and notification == nil then
+        notification, self = self, DarkyX -- called with a dot: DarkyX.Notify({...})
+    end
+    if type(notification) ~= "table" then notification = {content = notification} end
+    notification = ci(notification)
+
+    if DarkyX._NotifyHolds > 0 then
+        -- the LoadingTitle is still playing: keep the popup for later (the returned profile still works: Dismiss() cancels it)
+        local stub = {Title = tostring(notification.title or notification.Title or ""), Content = tostring(notification.content or notification.Content or ""), Closed = false, Clicked = false}
+        function stub.Dismiss()
+            stub.Cancelled = true
+            if stub.Real and stub.Real.Dismiss then pcall(stub.Real.Dismiss) end
+        end
+        stub.Destroy = stub.Dismiss
+        table.insert(DarkyX._NotifyQueue, {Notification = notification, Theme = themeOverride, Stub = stub})
+        return stub
+    end
+
+    local state = {}
+    local ok, result = xpcall(buildNotification, debug.traceback, state, notification, themeOverride)
+    if ok and result then return result end
+
+    -- the full card failed: remove what was half built, say why, show the simple card instead
+    Security.log("[DarkyX] Notify (full) failed, showing the simple notification instead. Cause:\n" .. tostring(result))
+    if state.holder then pcall(function() state.holder:Destroy() end) end
+    local ok2, result2 = xpcall(buildSimpleNotification, debug.traceback, notification, themeOverride)
+    if ok2 and result2 then return result2 end
+    Security.log("[DarkyX] Notify failed:\n" .. tostring(result2))
+    return {Title = "", Content = "", Closed = true, Clicked = false, Dismiss = function() end, Destroy = function() end}
+end
+DarkyX.Notification = DarkyX.Notify
 
 -- ---------------------------------------------------------------------
 -- Popups: independent of the window, like notifications. DarkyX:CreatePopup({...}) / window:CreatePopup({...})
@@ -3400,6 +3500,7 @@ local function createWindowImpl(self, config)
         ScrollingDirection = Enum.ScrollingDirection.Y,
         ZIndex = 51,
     }, settingsPanel)
+    pcall(DarkyX._SmoothScroll, settingsScroll)
     local settingsList = new("UIListLayout", {
         Padding = UDim.new(0, 10),
         SortOrder = Enum.SortOrder.LayoutOrder,
@@ -5025,7 +5126,9 @@ local function createWindowImpl(self, config)
             Padding = UDim.new(0, 8),
             SortOrder = Enum.SortOrder.LayoutOrder,
         }, page)
-        autoCanvas(page, list)
+        autoCanvas(page, list) -- (does nothing here: this page uses AutomaticCanvasSize)
+        pcall(function() page.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable end)
+        pcall(DarkyX._SmoothScroll, page)
         page:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
             if currentTab and currentTab.Page == page then updateScrollFades() end
         end)
@@ -6758,7 +6861,7 @@ local function createWindowImpl(self, config)
             local HEAD_H, GAP, SIDE = hasDescription and 54 or 38, 8, 8
             local holder = new("Frame", {
                 Name = "SectionBox", BackgroundColor3 = lightUi and theme.Panel or Color3.fromRGB(19, 19, 22), BackgroundTransparency = 0, BorderSizePixel = 0,
-                Size = UDim2.new(1, 0, 0, HEAD_H), LayoutOrder = tab.Order, ZIndex = 9,
+                Size = UDim2.new(1, 0, 0, HEAD_H), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = tab.Order, ZIndex = 9,
             }, tab.Page)
             window._StyleButton(holder)
             -- header: accent bar, icon, title (+ description)
@@ -6810,23 +6913,24 @@ local function createWindowImpl(self, config)
             -- the body: every element of the section is created INSIDE it
             local body = new("Frame", {
                 Name = "Body", BackgroundTransparency = 1, BorderSizePixel = 0,
-                Position = UDim2.fromOffset(0, HEAD_H + GAP), Size = UDim2.new(1, 0, 0, 0), ZIndex = 9,
+                Position = UDim2.fromOffset(0, HEAD_H + GAP), Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 9, -- the ENGINE sizes the body to its elements (UI scale, wrapping notes, dropdowns...)
             }, holder)
-            new("UIPadding", {PaddingLeft = UDim.new(0, SIDE), PaddingRight = UDim.new(0, SIDE)}, body)
+            local bodyPad = new("UIPadding", {PaddingLeft = UDim.new(0, SIDE), PaddingRight = UDim.new(0, SIDE), PaddingBottom = UDim.new(0, GAP)}, body)
             local bodyList = new("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, body)
+            -- The holder (the box) is AutomaticSize.Y too: header + body + the bottom gap. It can never be shorter than its
+            -- elements, whatever changes inside (an element hidden / shown, a dropdown opening, text wrapping, UI scale).
+            -- refit() only does the cosmetic part: an empty section is just its header (no divider, no gap).
             local function refit()
-                local contentHeight = bodyList.AbsoluteContentSize.Y
-                if contentHeight <= 0 then -- an empty section is only its header
-                    body.Size = UDim2.new(1, 0, 0, 0)
-                    holder.Size = UDim2.new(1, 0, 0, HEAD_H)
-                    divider.Visible = false
-                else
-                    body.Size = UDim2.new(1, 0, 0, contentHeight)
-                    holder.Size = UDim2.new(1, 0, 0, HEAD_H + GAP + contentHeight + GAP)
-                    divider.Visible = true
-                end
+                local hasContent = bodyList.AbsoluteContentSize.Y > 0
+                body.Position = UDim2.fromOffset(0, hasContent and (HEAD_H + GAP) or HEAD_H)
+                bodyPad.PaddingBottom = UDim.new(0, hasContent and GAP or 0)
+                divider.Visible = hasContent
             end
             bodyList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(refit)
+            body.ChildAdded:Connect(function(child) -- visibility changes of a child re-run it too
+                if child:IsA("GuiObject") then child:GetPropertyChangedSignal("Visible"):Connect(refit) end
+            end)
             refit()
 
             local target = setmetatable({Page = body, Order = 0, Owner = tab.Owner or tab, Frame = tab.Frame, Holder = holder}, {
