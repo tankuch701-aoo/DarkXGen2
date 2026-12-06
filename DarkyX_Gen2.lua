@@ -1,5 +1,5 @@
 local DarkyX = {}
-DarkyX.Version = "gen2-rework8+green-select+header-popups+square-input-tags"
+DarkyX.Version = "gen2-rework9+section-container"
 DarkyX.Debug = false -- true = print DarkyX messages to the console (off by default so nothing is written to the output log)
 
 local Players = game:GetService("Players")
@@ -3803,6 +3803,7 @@ local function createWindowImpl(self, config)
         for _, entry in ipairs(window._SearchItems) do
             if not entry.Floating then entry.Holder.Visible = entry.Tab == currentTab end
         end
+        if window._RefreshSections then window._RefreshSections("") end
         if window._HeaderTopbar then return end -- the toolbar search bar (HeaderTopbar = true) is always open, nothing slides
         searchUi.Open = false
         searchUi.Token += 1
@@ -5080,6 +5081,7 @@ local function createWindowImpl(self, config)
             for _, entry in ipairs(window._SearchItems) do
                 if entry.Tab == tab and not entry.Floating then entry.Holder.Visible = true end
             end
+            if window._RefreshSections then window._RefreshSections("", tab) end
         end
     end
 
@@ -5918,6 +5920,7 @@ local function createWindowImpl(self, config)
                 entry.Holder.Visible = query == "" or string.find(entry.Text, query, 1, true) ~= nil
             end
         end
+        if window._RefreshSections then window._RefreshSections(query) end -- a section with no matching element hides too
     end
 
     searchBox:GetPropertyChangedSignal("Text"):Connect(function()
@@ -6747,16 +6750,20 @@ local function createWindowImpl(self, config)
                 end
             end
             local hasDescription = sectionConfig.description and tostring(sectionConfig.description) ~= ""
-            -- Gen 2: a Section is a BOX with the new light white effect (the same style as the buttons): lit border,
-            -- glass sheen and a soft top light, with a small accent bar on the left.
-            local sectionHeight = hasDescription and 54 or 36
+            -- Gen 2: a Section is ONE BOX (the new light white effect: lit border, glass sheen, soft top light) that holds its
+            -- header AND every element that belongs to it:
+            --   Section:CreateToggle(...)          -> inside this section's box
+            --   Tab:CreateToggle(...) written after Tab:CreateSection(...) (until the next section / group) -> inside it too
+            -- The box grows and shrinks with its elements (a dropdown opening, an element hidden by the search, ...).
+            local HEAD_H, GAP, SIDE = hasDescription and 54 or 38, 8, 8
             local holder = new("Frame", {
-                Name = "SectionBox", BackgroundColor3 = elementBox, BackgroundTransparency = 0, BorderSizePixel = 0,
-                Size = UDim2.new(1, 0, 0, sectionHeight), LayoutOrder = tab.Order, ZIndex = 9,
+                Name = "SectionBox", BackgroundColor3 = lightUi and theme.Panel or Color3.fromRGB(19, 19, 22), BackgroundTransparency = 0, BorderSizePixel = 0,
+                Size = UDim2.new(1, 0, 0, HEAD_H), LayoutOrder = tab.Order, ZIndex = 9,
             }, tab.Page)
             window._StyleButton(holder)
+            -- header: accent bar, icon, title (+ description)
             local titleY = hasDescription and 8 or 0
-            local titleH = hasDescription and 20 or sectionHeight
+            local titleH = hasDescription and 20 or HEAD_H
             local accentBar = new("Frame", {
                 Name = "Accent", BackgroundColor3 = isDefaultTheme and (theme.Success or Color3.fromRGB(24, 128, 78)) or theme.Accent,
                 BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0, titleY + titleH / 2),
@@ -6796,11 +6803,33 @@ local function createWindowImpl(self, config)
                     ZIndex = 10,
                 }, holder)
             end
-            -- SYSTEM 2: the section is a target of its own. Its elements are numbered inside a reserved block of
-            -- LayoutOrders right after the heading, so they always stay under it (see the comment above).
-            local SECTION_BLOCK = 10000
-            local base = tab.Order
-            local target = setmetatable({Page = tab.Page, Order = base, Owner = tab.Owner or tab, Frame = tab.Frame, Holder = holder}, {
+            local divider = new("Frame", { -- thin line between the header and the elements (only while the section has elements)
+                Name = "Divider", BackgroundColor3 = lightUi and Color3.fromRGB(200, 204, 214) or Color3.fromRGB(56, 56, 62), BackgroundTransparency = 0.3,
+                BorderSizePixel = 0, Position = UDim2.new(0, SIDE, 0, HEAD_H - 1), Size = UDim2.new(1, -SIDE * 2, 0, 1), ZIndex = 10, Visible = false,
+            }, holder)
+            -- the body: every element of the section is created INSIDE it
+            local body = new("Frame", {
+                Name = "Body", BackgroundTransparency = 1, BorderSizePixel = 0,
+                Position = UDim2.fromOffset(0, HEAD_H + GAP), Size = UDim2.new(1, 0, 0, 0), ZIndex = 9,
+            }, holder)
+            new("UIPadding", {PaddingLeft = UDim.new(0, SIDE), PaddingRight = UDim.new(0, SIDE)}, body)
+            local bodyList = new("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, body)
+            local function refit()
+                local contentHeight = bodyList.AbsoluteContentSize.Y
+                if contentHeight <= 0 then -- an empty section is only its header
+                    body.Size = UDim2.new(1, 0, 0, 0)
+                    holder.Size = UDim2.new(1, 0, 0, HEAD_H)
+                    divider.Visible = false
+                else
+                    body.Size = UDim2.new(1, 0, 0, contentHeight)
+                    holder.Size = UDim2.new(1, 0, 0, HEAD_H + GAP + contentHeight + GAP)
+                    divider.Visible = true
+                end
+            end
+            bodyList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(refit)
+            refit()
+
+            local target = setmetatable({Page = body, Order = 0, Owner = tab.Owner or tab, Frame = tab.Frame, Holder = holder}, {
                 __index = function(_, key)
                     if key == "Name" then return tab.Name end -- flags / save keys use the name of the tab
                     return nil
@@ -6808,14 +6837,39 @@ local function createWindowImpl(self, config)
             })
             rawset(target, "_FloatSection", rawget(tab, "_FloatSection")) -- Draggable / Scale of THIS section
             attachElements(target) -- target:CreateToggle / CreateButton / CreateSlider / ...
-            tab.Order = base + SECTION_BLOCK -- what the tab creates next goes after this section's block
+            rawset(tab, "_ActiveSection", target) -- Tab:CreateX(...) after this line lands inside this section (until the next one)
+
+            -- the search hides a section when none of its elements match (see window._RefreshSections)
+            local record = {Holder = holder, Body = body, Tab = tab.Owner or tab, Hidden = false}
+            window._SectionBoxes = window._SectionBoxes or {}
+            table.insert(window._SectionBoxes, record)
+            window._RefreshSections = window._RefreshSections or function(query, forTab)
+                query = string.lower(query or "")
+                forTab = forTab or currentTab
+                for index = #window._SectionBoxes, 1, -1 do
+                    local box = window._SectionBoxes[index]
+                    if not box.Holder.Parent then
+                        table.remove(window._SectionBoxes, index)
+                    elseif box.Tab == forTab then
+                        local anyVisible = false
+                        for _, child in ipairs(box.Body:GetChildren()) do
+                            if child:IsA("GuiObject") and child.Visible then anyVisible = true break end
+                        end
+                        box.Holder.Visible = not box.Hidden and (query == "" or anyVisible)
+                    end
+                end
+            end
+
             function target:SetName(text)
                 for _, child in ipairs(holder:GetChildren()) do
                     if child:IsA("TextLabel") and child.Font == Enum.Font.GothamBold then child.Text = tostring(text); break end
                 end
             end
             target.SetTitle = target.SetName
-            function target:SetVisible(value) holder.Visible = value ~= false end
+            function target:SetVisible(value)
+                record.Hidden = value == false
+                holder.Visible = not record.Hidden
+            end
             function target:Destroy() holder:Destroy() end
             return target
         end
@@ -8797,6 +8851,7 @@ local function createWindowImpl(self, config)
         -- Sections still work as before: tab:CreateSection(...) on the tab, or inside a column.
         function tab:CreateGroup(groupConfig)
             groupConfig = ci(groupConfig or {})
+            rawset(tab, "_ActiveSection", nil) -- a group ends the section above it
             tab.Order += 1
             local gap = tonumber(groupConfig.gap or groupConfig.Gap) or 8
             local holder = new("Frame", {
@@ -8842,6 +8897,25 @@ local function createWindowImpl(self, config)
             grid.Left = grid:CreateGroupLeft()
             grid.Right = grid:CreateGroupRight()
             return grid
+        end
+
+        -- Gen 2: Tab:CreateToggle(...) / CreateButton(...) / ... written AFTER a Tab:CreateSection(...) land INSIDE that section's
+        -- box (until the next section or a group). Section:CreateX(...) always lands in its own section. Without a section nothing changes.
+        for _, name in ipairs({"CreateButton", "CreateToggle", "CreateSlider", "CreateInput", "CreateDropdown", "CreateColorPicker", "CreateStat", "CreateNote", "CreateParagraph", "CreateRevenue", "CreateStats"}) do
+            local original = rawget(tab, name)
+            if type(original) == "function" then
+                tab[name] = function(self, element)
+                    local active = rawget(tab, "_ActiveSection")
+                    if not active or not active.Page or not active.Page.Parent then return original(self, element) end
+                    local savedPage, savedOrder = tab.Page, tab.Order
+                    tab.Page, tab.Order = active.Page, active.Order
+                    local packed = table.pack(pcall(original, self, element))
+                    active.Order = tab.Order
+                    tab.Page, tab.Order = savedPage, savedOrder
+                    if not packed[1] then error(packed[2], 0) end
+                    return table.unpack(packed, 2, packed.n)
+                end
+            end
         end
 
         return tab
