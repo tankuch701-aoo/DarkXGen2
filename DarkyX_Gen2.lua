@@ -311,91 +311,37 @@ local function setProperty(object, property, value) object[property] = value end
 
 local Themes = {
     cobalt = {
-        Background = Color3.fromRGB(6, 12, 32),
-        Background2 = Color3.fromRGB(8, 17, 44),
-        Panel = Color3.fromRGB(11, 22, 58),
-        Panel2 = Color3.fromRGB(15, 30, 76),
-        Element = Color3.fromRGB(20, 40, 100),
-        ElementHover = Color3.fromRGB(28, 55, 132),
-        ElementPressed = Color3.fromRGB(35, 68, 158),
-        Accent = Color3.fromRGB(36, 96, 255),
-        Accent2 = Color3.fromRGB(96, 152, 255),
-        AccentDark = Color3.fromRGB(18, 46, 156),
-        Text = Color3.fromRGB(242, 247, 255),
-        Muted = Color3.fromRGB(152, 172, 214),
-        Faint = Color3.fromRGB(98, 120, 168),
-        Border = Color3.fromRGB(34, 62, 138),
-        Border2 = Color3.fromRGB(50, 86, 182),
+        Header = Color3.fromRGB(30, 88, 238), -- deeper colour for the header top bar only
+        Background = Color3.fromRGB(5, 7, 12),
+        Background2 = Color3.fromRGB(7, 10, 17),
+        Panel = Color3.fromRGB(9, 13, 21),
+        Panel2 = Color3.fromRGB(12, 17, 27),
+        Element = Color3.fromRGB(15, 21, 33),
+        ElementHover = Color3.fromRGB(21, 29, 45),
+        ElementPressed = Color3.fromRGB(25, 35, 55),
+        Accent = Color3.fromRGB(66, 132, 255),
+        Accent2 = Color3.fromRGB(118, 171, 255),
+        AccentDark = Color3.fromRGB(32, 67, 135),
+        Text = Color3.fromRGB(247, 250, 255),
+        Muted = Color3.fromRGB(143, 154, 175),
+        Faint = Color3.fromRGB(91, 103, 126),
+        Border = Color3.fromRGB(28, 38, 58),
+        Border2 = Color3.fromRGB(39, 53, 79),
         Danger = Color3.fromRGB(255, 75, 92),
         Success = Color3.fromRGB(67, 221, 147),
         White = Color3.fromRGB(255, 255, 255),
-        ElementBox = Color3.fromRGB(22, 44, 108),
-        ElementBoxHover = Color3.fromRGB(30, 58, 138),
-        ElementEdge = Color3.fromRGB(128, 166, 255),
-        ElementBorder = Color3.fromRGB(56, 92, 190),
-        CardDark = Color3.fromRGB(14, 28, 70),
-        InsetDark = Color3.fromRGB(8, 16, 44),
-        PillIdle = Color3.fromRGB(28, 54, 128),
-        PillIdleHover = Color3.fromRGB(38, 70, 160),
-        LightBase = 0.95,
     },
     red = {
-        Background = Color3.fromRGB(22, 4, 8),
-        Background2 = Color3.fromRGB(31, 6, 11),
-        Panel = Color3.fromRGB(42, 8, 15),
-        Panel2 = Color3.fromRGB(56, 11, 21),
-        Element = Color3.fromRGB(74, 14, 27),
-        ElementHover = Color3.fromRGB(98, 19, 36),
-        ElementPressed = Color3.fromRGB(120, 24, 43),
-        Accent = Color3.fromRGB(226, 28, 52),
-        Accent2 = Color3.fromRGB(255, 86, 106),
-        AccentDark = Color3.fromRGB(126, 12, 30),
-        Text = Color3.fromRGB(255, 246, 247),
-        Muted = Color3.fromRGB(208, 152, 160),
-        Faint = Color3.fromRGB(144, 88, 97),
-        Border = Color3.fromRGB(116, 25, 42),
-        Border2 = Color3.fromRGB(154, 35, 57),
-        Danger = Color3.fromRGB(255, 74, 92),
-        Success = Color3.fromRGB(69, 215, 143),
-        White = Color3.new(1, 1, 1),
-        ElementBox = Color3.fromRGB(80, 15, 29),
-        ElementBoxHover = Color3.fromRGB(104, 20, 38),
-        ElementEdge = Color3.fromRGB(255, 128, 142),
-        ElementBorder = Color3.fromRGB(150, 36, 56),
-        CardDark = Color3.fromRGB(50, 9, 18),
-        InsetDark = Color3.fromRGB(30, 5, 10),
-        PillIdle = Color3.fromRGB(104, 20, 38),
-        PillIdleHover = Color3.fromRGB(130, 26, 48),
-        LightBase = 0.95,
+        Header = Color3.fromRGB(214, 26, 50), -- deeper colour for the header top bar only
+        Background = Color3.fromRGB(8, 5, 7), Background2 = Color3.fromRGB(12, 7, 9), Panel = Color3.fromRGB(16, 9, 12), Panel2 = Color3.fromRGB(21, 12, 15),
+        Element = Color3.fromRGB(27, 14, 18), ElementHover = Color3.fromRGB(38, 19, 25), ElementPressed = Color3.fromRGB(49, 24, 31), Accent = Color3.fromRGB(237, 61, 79), Accent2 = Color3.fromRGB(255, 116, 130), AccentDark = Color3.fromRGB(118, 29, 41),
+        Text = Color3.fromRGB(255, 246, 247), Muted = Color3.fromRGB(182, 149, 155), Faint = Color3.fromRGB(111, 83, 89), Border = Color3.fromRGB(57, 29, 35), Border2 = Color3.fromRGB(76, 38, 46), Danger = Color3.fromRGB(255, 74, 92), Success = Color3.fromRGB(69, 215, 143), White = Color3.new(1, 1, 1),
     },
     bluesky = {
-        Background = Color3.fromRGB(3, 14, 30),
-        Background2 = Color3.fromRGB(5, 21, 42),
-        Panel = Color3.fromRGB(7, 29, 56),
-        Panel2 = Color3.fromRGB(10, 40, 76),
-        Element = Color3.fromRGB(13, 54, 100),
-        ElementHover = Color3.fromRGB(18, 72, 130),
-        ElementPressed = Color3.fromRGB(23, 88, 154),
-        Accent = Color3.fromRGB(12, 150, 255),
-        Accent2 = Color3.fromRGB(92, 202, 255),
-        AccentDark = Color3.fromRGB(6, 82, 164),
-        Text = Color3.fromRGB(240, 251, 255),
-        Muted = Color3.fromRGB(146, 184, 208),
-        Faint = Color3.fromRGB(88, 126, 150),
-        Border = Color3.fromRGB(22, 80, 128),
-        Border2 = Color3.fromRGB(32, 108, 166),
-        Danger = Color3.fromRGB(255, 78, 95),
-        Success = Color3.fromRGB(69, 215, 143),
-        White = Color3.new(1, 1, 1),
-        ElementBox = Color3.fromRGB(14, 58, 108),
-        ElementBoxHover = Color3.fromRGB(20, 78, 138),
-        ElementEdge = Color3.fromRGB(122, 208, 255),
-        ElementBorder = Color3.fromRGB(36, 112, 176),
-        CardDark = Color3.fromRGB(8, 36, 70),
-        InsetDark = Color3.fromRGB(4, 22, 44),
-        PillIdle = Color3.fromRGB(18, 72, 128),
-        PillIdleHover = Color3.fromRGB(24, 92, 156),
-        LightBase = 0.95,
+        Header = Color3.fromRGB(8, 142, 242), -- deeper colour for the header top bar only
+        Background = Color3.fromRGB(4, 8, 12), Background2 = Color3.fromRGB(6, 12, 17), Panel = Color3.fromRGB(8, 15, 21), Panel2 = Color3.fromRGB(11, 21, 29),
+        Element = Color3.fromRGB(13, 26, 35), ElementHover = Color3.fromRGB(18, 37, 49), ElementPressed = Color3.fromRGB(22, 48, 62), Accent = Color3.fromRGB(45, 176, 255), Accent2 = Color3.fromRGB(126, 219, 255), AccentDark = Color3.fromRGB(21, 94, 138),
+        Text = Color3.fromRGB(242, 251, 255), Muted = Color3.fromRGB(141, 172, 190), Faint = Color3.fromRGB(83, 113, 130), Border = Color3.fromRGB(23, 48, 61), Border2 = Color3.fromRGB(31, 67, 85), Danger = Color3.fromRGB(255, 78, 95), Success = Color3.fromRGB(68, 218, 149), White = Color3.new(1, 1, 1),
     },
     dark = {
         Background = Color3.fromRGB(5, 5, 7), Background2 = Color3.fromRGB(8, 8, 10), Panel = Color3.fromRGB(10, 10, 12), Panel2 = Color3.fromRGB(14, 14, 17),
@@ -1326,31 +1272,6 @@ local function neutralGrey(theme)
     return Color3.fromRGB(165, 165, 165), Color3.fromRGB(55, 55, 55)
 end
 
--- Every named dark theme gets tinted surfaces (box, edge, card, inset, pill) so the white light effect sits on the theme's own colour
--- instead of a neutral grey. Hand-tuned values (red / cobalt / bluesky) are kept; the others are derived from their Element + Accent.
-for themeName, t in pairs(Themes) do
-    if themeName ~= "default" and not isLightTheme(t) and t.ElementBox == nil and t.Element and t.Accent then
-        t.ElementBox = t.Element:Lerp(t.Accent, 0.10)
-        t.ElementBoxHover = t.Element:Lerp(t.Accent, 0.18)
-        t.ElementEdge = t.Accent2 or t.Accent
-        t.ElementBorder = t.Border2 or t.Border
-        t.CardDark = t.Panel2 or t.Panel
-        t.InsetDark = t.Background2 or t.Background
-        t.PillIdle = t.ElementHover or t.Element
-        t.PillIdleHover = t.ElementPressed or t.ElementHover
-        t.LightBase = 0.95
-    end
-end
-
--- a neutral grey (r, g, b) re-coloured with the theme (the dark themes); the Default theme keeps the plain grey
-function DarkyX._Grey(theme, r, g, b)
-    local base = type(theme) == "table" and theme.ElementBox or nil
-    if typeof(base) ~= "Color3" then return Color3.fromRGB(r, g, b) end
-    local level = (r + g + b) / 3 / 40
-    if level <= 1 then return Color3.new(0, 0, 0):Lerp(base, level) end
-    return base:Lerp(theme.ElementEdge or base, math.min((level - 1) / 3, 1) * 0.6)
-end
-
 -- Soft glow made from stacked, increasingly faint strokes (smooth falloff, no image assets needed).
 --   outer = glow ring outside the box      inner = glow ring just inside the edge
 -- (inner is used where a parent clips its children, so the glow can never be cut off)
@@ -1710,13 +1631,15 @@ local function headerAccent(theme)
     -- ONE rule for every header bar (window top bar, popups, notifications, key system, delete popup):
     -- Default theme = green, every other theme (cobalt, red, purple, white, a custom table...) = ITS OWN accent colour.
     if type(theme) == "table" and theme == Themes.default then return DEFAULT_GREEN end
+    -- a theme can carry its own (deeper) header colour: Theme.Header. Only the header bars use it, no element / tab / box does.
+    if type(theme) == "table" and typeof(theme.Header) == "Color3" then return theme.Header end
     local accent = type(theme) == "table" and theme.Accent or nil
     if typeof(accent) == "Color3" then return accent end
     return DEFAULT_GREEN
 end
 
-local function litBorder(object, lightUi, theme)
-    local line = stroke(object, lightUi and Color3.fromRGB(208, 210, 217) or (type(theme) == "table" and theme.ElementEdge) or Color3.fromRGB(150, 150, 156), 0, 1)
+local function litBorder(object, lightUi)
+    local line = stroke(object, lightUi and Color3.fromRGB(208, 210, 217) or Color3.fromRGB(150, 150, 156), 0, 1)
     new("UIGradient", {
         Name = "EdgeGradient", Rotation = 90,
         Transparency = NumberSequence.new({
@@ -1846,7 +1769,7 @@ local function buildNotification(state, notification, themeOverride)
     }, getNotifyLayer())
     state.holder = holder
     local card = new("CanvasGroup", {
-        BackgroundColor3 = lightUi and theme.Panel2 or theme.CardDark or Color3.fromRGB(26, 26, 29),
+        BackgroundColor3 = lightUi and theme.Panel2 or Color3.fromRGB(26, 26, 29),
         BorderSizePixel = 0,
         GroupTransparency = 1,
         Position = UDim2.fromOffset(46, 0),
@@ -2299,8 +2222,8 @@ local function buildPopup(state, config, themeOverride, effectEnabled)
         end)
     end
 
-    local boxColor = lightUi and theme.Element or theme.ElementBox or Color3.fromRGB(33, 33, 36)
-    local boxHover = lightUi and theme.ElementHover or theme.ElementBoxHover or Color3.fromRGB(42, 42, 46)
+    local boxColor = lightUi and theme.Element or Color3.fromRGB(33, 33, 36)
+    local boxHover = lightUi and theme.ElementHover or Color3.fromRGB(42, 42, 46)
     local function popupButton(text, left, width, bg, hoverBg, textColor)
         local btn = new("TextButton", {
             AutoButtonColor = false,
@@ -2314,7 +2237,7 @@ local function buildPopup(state, config, themeOverride, effectEnabled)
             ZIndex = Z + 3,
         }, card)
         corner(btn, UDim.new(0, 9)) -- (a small square corner)
-        litBorder(btn, lightUi, theme) -- the new button border
+        litBorder(btn, lightUi) -- the new button border
         if fxEnabled then -- same white glass look as the element boxes
             new("UIGradient", {
                 Name = "ElementSheen", Rotation = 90,
@@ -2830,10 +2753,10 @@ local function createWindowImpl(self, config)
     local successColor = isDefaultTheme and theme.Success or theme.Accent -- check color: green on Default, theme accent otherwise
     -- Card look: very dark neutral surface, big soft corners, one subtle stroke, faint top light.
     local lightUi = isLightTheme(theme)
-    local elementBox = lightUi and theme.Element or theme.ElementBox or Color3.fromRGB(40, 40, 43) -- the "Scan QR" gray (tinted on the deep themes)
-    local elementBoxHover = lightUi and theme.ElementHover or theme.ElementBoxHover or DarkyX._Grey(theme, 50, 50, 54)
+    local elementBox = lightUi and theme.Element or Color3.fromRGB(40, 40, 43) -- the "Scan QR" gray
+    local elementBoxHover = lightUi and theme.ElementHover or Color3.fromRGB(50, 50, 54)
     local _, greyBorder = neutralGrey(theme)
-    local elementBorder = lightUi and greyBorder or theme.ElementBorder or Color3.fromRGB(66, 66, 72)
+    local elementBorder = lightUi and greyBorder or Color3.fromRGB(66, 66, 72)
     local elementBorderTransparency = 0.05
     local elementStrokeThickness = 1
 
@@ -2847,7 +2770,7 @@ local function createWindowImpl(self, config)
         }, object)
         if surface then light:SetAttribute("FxSurface", true) end
         corner(light, radius)
-        local base = lightUi and 0.68 or theme.LightBase or 0.935 -- SOFT: a gentler light than before
+        local base = lightUi and 0.68 or 0.935 -- SOFT: a gentler light than before
         base = math.clamp(1 - (1 - base) * (strength or 1), 0, 1)
         new("UIGradient", {
             Rotation = 90,
@@ -2867,7 +2790,7 @@ local function createWindowImpl(self, config)
         -- (no border) light soft white effect instead: glass sheen + soft top light
         addTopLight(object, boxRadius, object.ZIndex, 1)
         -- small grey border (UIStroke) on every box
-        local edge = stroke(object, lightUi and Color3.fromRGB(208, 210, 217) or theme.ElementEdge or Color3.fromRGB(150, 150, 156), 0, 1)
+        local edge = stroke(object, lightUi and Color3.fromRGB(208, 210, 217) or Color3.fromRGB(150, 150, 156), 0, 1)
         new("UIGradient", { -- lit border: bright at the top, fading toward the bottom (like the screenshot)
             Name = "EdgeGradient", Rotation = 90,
             Transparency = NumberSequence.new({
@@ -3008,7 +2931,7 @@ local function createWindowImpl(self, config)
     window._Skip = config.Skipmode == true
     -- HeaderTopbar = true : the top bar becomes a floating header card with the logo (Image), the title and button-style controls
     window._HeaderTopbar = config.HeaderTopbar == true
-    window._SelectColor = headerAccent(theme) -- selected tab / focus colour = the header colour: green on Default, the theme accent elsewhere
+    window._SelectColor = (theme == Themes.default) and DEFAULT_GREEN or theme.Accent -- selected tab / focus colour: green on Default, the theme accent elsewhere (NOT the header colour)
     window._TabColor = window._SelectColor -- colour of the SELECTED TAB BUTTON (the ColorPicker can recolour it, Reset puts _SelectColor back)
     -- HeaderTopbar = true : the search bar + the all-tabs button live in a row UNDER the header (40 px, the pages start below it)
     -- HeaderTopbar = false: the search stays in its original place (magnifier button + drawer); only the all-tabs button is added
@@ -3021,7 +2944,7 @@ local function createWindowImpl(self, config)
         radius = radius or UDim.new(0, CORNER_MEDIUM)
         corner(object, radius)
         addTopLight(object, radius, object.ZIndex, 0.9)
-        local line = stroke(object, lightUi and Color3.fromRGB(208, 210, 217) or theme.ElementEdge or Color3.fromRGB(150, 150, 156), 0, 1)
+        local line = stroke(object, lightUi and Color3.fromRGB(208, 210, 217) or Color3.fromRGB(150, 150, 156), 0, 1)
         new("UIGradient", { -- lit border: bright at the top, fading toward the bottom (like the screenshot)
             Name = "EdgeGradient", Rotation = 90,
             Transparency = NumberSequence.new({
@@ -3083,7 +3006,7 @@ local function createWindowImpl(self, config)
     }, screenGui)
     corner(main, WINDOW_RADIUS)
     -- small grey border (UIStroke) around the whole window
-    stroke(main, lightUi and Color3.fromRGB(206, 208, 215) or DarkyX._Grey(theme, 44, 44, 50), 0.05, 1)
+    stroke(main, lightUi and Color3.fromRGB(206, 208, 215) or Color3.fromRGB(44, 44, 50), 0.05, 1)
     addScale(main, 0.95)
     -- ---------------------------------------------------------------
     -- BACKGROUND IMAGE
@@ -3454,7 +3377,7 @@ local function createWindowImpl(self, config)
     -- HeaderTopbar = false: the ORIGINAL search (magnifier button in the header + the drawer that slides down).
     local searchPanel = new("Frame", {
         Name = "SearchBar",
-        BackgroundColor3 = window._HeaderTopbar and (lightUi and theme.Panel2 or theme.InsetDark or Color3.fromRGB(11, 11, 13)) or elementBox,
+        BackgroundColor3 = window._HeaderTopbar and (lightUi and theme.Panel2 or Color3.fromRGB(11, 11, 13)) or elementBox,
         BorderSizePixel = 0,
         AnchorPoint = window._HeaderTopbar and Vector2.new(1, 0.5) or Vector2.new(0.5, 0),
         Position = window._HeaderTopbar and UDim2.new(1, 0, 0.5, 0) or UDim2.new(0.5, 0, 0, 6 - SEARCH_H),
@@ -3463,7 +3386,7 @@ local function createWindowImpl(self, config)
     }, searchDrawer) -- (moved into the toolbar below when HeaderTopbar = true)
     if window._HeaderTopbar then
         corner(searchPanel, UDim.new(0, CORNER_MEDIUM))
-        window._SearchStroke = stroke(searchPanel, lightUi and Color3.fromRGB(170, 175, 186) or DarkyX._Grey(theme, 44, 44, 50), 0, 1)
+        window._SearchStroke = stroke(searchPanel, lightUi and Color3.fromRGB(170, 175, 186) or Color3.fromRGB(44, 44, 50), 0, 1)
     else
         corner(searchPanel, UDim.new(1, 0)) -- UDim.new(1, 0): full pill shape (original)
         new("UIGradient", { -- same glass sheen as the element boxes
@@ -3614,8 +3537,8 @@ local function createWindowImpl(self, config)
     }, settingsScroll)
 
     -- Settings elements (buttons / inputs) use the same look as the element boxes (dark glass surface, faint top light)
-    local settingsInner = lightUi and theme.Panel2 or DarkyX._Grey(theme, 28, 28, 31)
-    local settingsInnerHover = lightUi and theme.ElementHover or DarkyX._Grey(theme, 40, 40, 44)
+    local settingsInner = lightUi and theme.Panel2 or Color3.fromRGB(28, 28, 31)
+    local settingsInnerHover = lightUi and theme.ElementHover or Color3.fromRGB(40, 40, 44)
 
     -- Gen 2: a settings SECTION has no box any more (plain title + text); only the elements inside it (buttons, inputs,
     -- toggles) keep their boxes.
@@ -3766,8 +3689,8 @@ local function createWindowImpl(self, config)
         setTextPair(rowBox, "Toggle Keybind", nil, theme, 0, -170, 56, 44, 48) -- the title shrinks to fit any width
 
         -- the pill button (key name / "Recording")
-        local pillIdle = lightUi and theme.Panel2 or theme.PillIdle or Color3.fromRGB(54, 54, 59)
-        local pillIdleHover = lightUi and theme.ElementHover or theme.PillIdleHover or Color3.fromRGB(64, 64, 69)
+        local pillIdle = lightUi and theme.Panel2 or Color3.fromRGB(54, 54, 59)
+        local pillIdleHover = lightUi and theme.ElementHover or Color3.fromRGB(64, 64, 69)
         local pillRecording = lightUi and Color3.fromRGB(150, 150, 156) or Color3.fromRGB(104, 104, 108)
         local pill = new("TextButton", {
             AutoButtonColor = false, BackgroundColor3 = pillIdle, BorderSizePixel = 0, Text = typeof(window._Keybind) == "EnumItem" and window._Keybind.Name or tostring(window._Keybind),
@@ -4333,7 +4256,7 @@ local function createWindowImpl(self, config)
         tag.textColor = tagConfig.TextColor or tagConfig.textColor or tagConfig.TextColor3 or Color3.new(1,1,1)
         local pill = new("TextLabel", {BackgroundColor3=Color3.new(1,1,1), BackgroundTransparency=0.08, Text=tag.text, TextColor3=tag.textColor, TextStrokeColor3=Color3.new(0,0,0), TextStrokeTransparency=fx.Enabled and 0.75 or 1, Font=Enum.Font.GothamBold, TextSize=9, Size=UDim2.fromOffset(math.max(34,18+#tag.text*6),20), ZIndex=25}, tagLayer)
         corner(pill, UDim.new(0, 6)) -- square, still a corner
-        litBorder(pill, lightUi, theme) -- lit border (the new button style)
+        litBorder(pill, lightUi) -- lit border (the new button style)
         addTopLight(pill, UDim.new(0, 6), 25, 1.5) -- the light white effect
         -- soft DARKER fade only: darker on the left, fading into the plain tag color (no light fade)
         local tagGradient = new("UIGradient", {Name="TagSoftFade", Rotation=0}, pill)
@@ -4383,7 +4306,7 @@ local function createWindowImpl(self, config)
     }, screenGui)
     corner(floating, UDim.new(0, CORNER_LARGE)) -- square, with a small corner
     do -- lit border like every other button
-        local floatingEdge = stroke(floating, theme.ElementEdge or Color3.fromRGB(150, 150, 156), 0, 1)
+        local floatingEdge = stroke(floating, Color3.fromRGB(150, 150, 156), 0, 1)
         new("UIGradient", {
             Name = "EdgeGradient", Rotation = 90,
             Transparency = NumberSequence.new({
@@ -4971,7 +4894,7 @@ local function createWindowImpl(self, config)
                 ZIndex = 93,
             }, card)
             corner(b, UDim.new(0, 9)) -- a small square corner
-            litBorder(b, lightUi, theme) -- the new button border
+            litBorder(b, lightUi) -- the new button border
             -- same white glass look as the element boxes
             new("UIGradient", {
                 Name = "ElementSheen", Rotation = 90,
@@ -6175,7 +6098,7 @@ local function createWindowImpl(self, config)
                 if searchLine then tween(searchLine, 0.16, {Color = lightUi and Color3.fromRGB(110, 116, 132) or Color3.fromRGB(96, 96, 106)}) end
             end)
             searchBox.FocusLost:Connect(function()
-                if searchLine then tween(searchLine, 0.16, {Color = lightUi and Color3.fromRGB(170, 175, 186) or DarkyX._Grey(theme, 44, 44, 50)}) end
+                if searchLine then tween(searchLine, 0.16, {Color = lightUi and Color3.fromRGB(170, 175, 186) or Color3.fromRGB(44, 44, 50)}) end
             end)
         end
 
@@ -6224,11 +6147,11 @@ local function createWindowImpl(self, config)
         }, main)
         local ROW_H, BOX_W = 32, 196
         local box = new("Frame", {
-            Name = "TabMenu", BackgroundColor3 = lightUi and theme.Panel or DarkyX._Grey(theme, 17, 17, 20), BorderSizePixel = 0,
+            Name = "TabMenu", BackgroundColor3 = lightUi and theme.Panel or Color3.fromRGB(17, 17, 20), BorderSizePixel = 0,
             Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(BOX_W, 60), ZIndex = 60, Visible = false,
         }, main)
         corner(box, UDim.new(0, CORNER_LARGE))
-        stroke(box, lightUi and Color3.fromRGB(190, 194, 204) or DarkyX._Grey(theme, 60, 60, 66), 0.05, 1)
+        stroke(box, lightUi and Color3.fromRGB(190, 194, 204) or Color3.fromRGB(60, 60, 66), 0.05, 1)
         local boxScale = addScale(box, 1)
         local boxList = new("ScrollingFrame", {
             BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(6, 6), Size = UDim2.new(1, -12, 1, -12),
@@ -6266,7 +6189,7 @@ local function createWindowImpl(self, config)
                 local active = currentTab == tab
                 local row = new("TextButton", {
                     AutoButtonColor = false, Text = "", LayoutOrder = index,
-                    BackgroundColor3 = active and window._TabColor or (lightUi and theme.Element or theme.ElementBox or Color3.fromRGB(36, 36, 40)),
+                    BackgroundColor3 = active and window._TabColor or (lightUi and theme.Element or Color3.fromRGB(36, 36, 40)),
                     BackgroundTransparency = active and 0 or 1, BorderSizePixel = 0,
                     Size = UDim2.new(1, 0, 0, ROW_H), ZIndex = 62,
                 }, boxList)
@@ -6400,14 +6323,14 @@ local function createWindowImpl(self, config)
             local fullHeight = BAR_H + bodyHeight
 
             local card = new("Frame", {
-                Name = "InfoCard", BackgroundColor3 = lightUi and theme.Panel or DarkyX._Grey(theme, 22, 22, 25), BorderSizePixel = 0,
+                Name = "InfoCard", BackgroundColor3 = lightUi and theme.Panel or Color3.fromRGB(22, 22, 25), BorderSizePixel = 0,
                 ClipsDescendants = true, Size = UDim2.new(1, 0, 0, BAR_H), -- opens downward to fullHeight
                 LayoutOrder = order + 1, ZIndex = math.max(root.ZIndex, 8),
             }, list)
             window._StyleButton(card, UDim.new(0, CORNER_LARGE))
 
             -- the BAR: flush with the top edge of the card (accent dot + title on the left, Close on the right)
-            local barColor = lightUi and theme.Panel2 or DarkyX._Grey(theme, 33, 33, 37)
+            local barColor = lightUi and theme.Panel2 or Color3.fromRGB(33, 33, 37)
             local bar = new("Frame", {
                 Name = "Bar", BackgroundColor3 = barColor, BorderSizePixel = 0,
                 Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, BAR_H), ZIndex = card.ZIndex + 1,
@@ -6418,7 +6341,7 @@ local function createWindowImpl(self, config)
                 Position = UDim2.new(0, 0, 1, -CORNER_LARGE), Size = UDim2.new(1, 0, 0, CORNER_LARGE), ZIndex = card.ZIndex + 1,
             }, bar)
             new("Frame", { -- thin line under the bar
-                BackgroundColor3 = lightUi and Color3.fromRGB(200, 204, 214) or DarkyX._Grey(theme, 62, 62, 68), BorderSizePixel = 0,
+                BackgroundColor3 = lightUi and Color3.fromRGB(200, 204, 214) or Color3.fromRGB(62, 62, 68), BorderSizePixel = 0,
                 Position = UDim2.new(0, 0, 1, -1), Size = UDim2.new(1, 0, 0, 1), ZIndex = card.ZIndex + 2,
             }, bar)
             new("TextLabel", {
@@ -6554,7 +6477,7 @@ local function createWindowImpl(self, config)
         local function makePanel(side)
             local rec = {Side = side, Tabs = {}, Width = MIN_W + EDGE * 2}
             rec.Body = new("Frame", { -- the tab menu is a BOX: a dark rounded panel with a lit border, the tiles sit inside it
-                Name = "FloatTabs" .. side, BackgroundColor3 = lightUi and theme.Panel or DarkyX._Grey(theme, 16, 16, 18),
+                Name = "FloatTabs" .. side, BackgroundColor3 = lightUi and theme.Panel or Color3.fromRGB(16, 16, 18),
                 BorderSizePixel = 0, Active = false,
                 AnchorPoint = side == "Left" and Vector2.new(1, 0) or Vector2.new(0, 0),
                 Position = railPos(rec), Size = UDim2.fromOffset(rec.Width, ROW_H + EDGE * 2), ZIndex = 20,
@@ -6980,7 +6903,7 @@ local function createWindowImpl(self, config)
             -- The box grows and shrinks with its elements (a dropdown opening, an element hidden by the search, ...).
             local HEAD_H, GAP, SIDE = hasDescription and 54 or 38, 8, 8
             local holder = new("Frame", {
-                Name = "SectionBox", BackgroundColor3 = lightUi and theme.Panel or DarkyX._Grey(theme, 19, 19, 22), BackgroundTransparency = 0, BorderSizePixel = 0,
+                Name = "SectionBox", BackgroundColor3 = lightUi and theme.Panel or Color3.fromRGB(19, 19, 22), BackgroundTransparency = 0, BorderSizePixel = 0,
                 Size = UDim2.new(1, 0, 0, HEAD_H), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = tab.Order, ZIndex = 9,
             }, tab.Page)
             window._StyleButton(holder)
@@ -7021,7 +6944,7 @@ local function createWindowImpl(self, config)
                 }, holder)
             end
             local divider = new("Frame", { -- thin line between the header and the elements (only while the section has elements)
-                Name = "Divider", BackgroundColor3 = lightUi and Color3.fromRGB(200, 204, 214) or DarkyX._Grey(theme, 56, 56, 62), BackgroundTransparency = 0.3,
+                Name = "Divider", BackgroundColor3 = lightUi and Color3.fromRGB(200, 204, 214) or Color3.fromRGB(56, 56, 62), BackgroundTransparency = 0.3,
                 BorderSizePixel = 0, Position = UDim2.new(0, SIDE, 0, HEAD_H - 1), Size = UDim2.new(1, -SIDE * 2, 0, 1), ZIndex = 10, Visible = false,
             }, holder)
             -- the body: every element of the section is created INSIDE it
@@ -8862,7 +8785,7 @@ local function createWindowImpl(self, config)
 
             local MIN_W, PAD_L, PAD_R, BOX_H = 64, 10, 28, 26
             local box = new("TextBox", {
-                BackgroundColor3 = lightUi and theme.Panel2 or theme.InsetDark or Color3.fromRGB(11, 11, 13), -- like the search bar
+                BackgroundColor3 = lightUi and theme.Panel2 or Color3.fromRGB(11, 11, 13), -- like the search bar
                 TextColor3 = theme.Text,
                 PlaceholderColor3 = isDefaultTheme and theme.PlaceholderColor or theme.Muted,
                 PlaceholderText = tostring(element.placeholder or "Type..."),
@@ -8880,7 +8803,7 @@ local function createWindowImpl(self, config)
             }, holder)
             corner(box, UDim.new(0, CORNER_MEDIUM)) -- square, still a corner (like the search bar)
             pcall(function() box:SetAttribute("NoFloatDrag", true) end) -- typing area: never moves the V2 widget
-            local boxStroke = stroke(box, lightUi and Color3.fromRGB(170, 175, 186) or DarkyX._Grey(theme, 44, 44, 50), 0, 1) -- darker border, like the search bar
+            local boxStroke = stroke(box, lightUi and Color3.fromRGB(170, 175, 186) or Color3.fromRGB(44, 44, 50), 0, 1) -- darker border, like the search bar
             -- click the input: depth effect only (no boxes)
             local boxDepth = addDepthEffect(box, 1.03)
             box.Focused:Connect(boxDepth.Show)
@@ -8948,8 +8871,8 @@ local function createWindowImpl(self, config)
             holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() resize(false) end)
 
             local committed = box.Text
-            local restBg = lightUi and theme.Panel2 or theme.InsetDark or Color3.fromRGB(11, 11, 13)
-            local restStroke = lightUi and Color3.fromRGB(170, 175, 186) or DarkyX._Grey(theme, 44, 44, 50)
+            local restBg = lightUi and theme.Panel2 or Color3.fromRGB(11, 11, 13)
+            local restStroke = lightUi and Color3.fromRGB(170, 175, 186) or Color3.fromRGB(44, 44, 50)
             local flashToken = 0
             -- check border = value accepted (also after Load), then fades back to normal.
             -- Default theme: green. Every other theme (cobalt, red, ...): that theme's own accent color.
@@ -8972,7 +8895,7 @@ local function createWindowImpl(self, config)
             end
             box.Focused:Connect(function()
                 flashToken += 1
-                tween(box, 0.15, {BackgroundColor3 = lightUi and theme.ElementHover or DarkyX._Grey(theme, 17, 17, 20)})
+                tween(box, 0.15, {BackgroundColor3 = lightUi and theme.ElementHover or Color3.fromRGB(17, 17, 20)})
                 tween(boxStroke, 0.15, {Color = window._SelectColor, Transparency = 0, Thickness = 1})
                 tintPen(window._SelectColor)
             end)
@@ -10065,7 +9988,7 @@ local function createWindowImpl(self, config)
                     Position = UDim2.fromOffset(16, 24), Size = UDim2.new(1, -92, 0, 12), ZIndex = 12,
                 }, row)
                 local pill = new("TextLabel", {
-                    BackgroundColor3 = lightUi and theme.Panel2 or DarkyX._Grey(theme, 34, 34, 38), BorderSizePixel = 0,
+                    BackgroundColor3 = lightUi and theme.Panel2 or Color3.fromRGB(34, 34, 38), BorderSizePixel = 0,
                     Text = "Load", TextColor3 = theme.Text, Font = Enum.Font.GothamMedium, TextSize = 11,
                     AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(58, 24), ZIndex = 12,
                 }, row)
@@ -10879,15 +10802,6 @@ function DarkyX:CreatekeySystem(config)
             field = Color3.fromRGB(15, 15, 17),    fieldStroke = Color3.fromRGB(44, 44, 49),
             button = Color3.fromRGB(23, 23, 26),   buttonHover = Color3.fromRGB(32, 32, 36),
         }
-        if not lightUi and theme.CardDark then -- the deep themes (red / blue): tint the key window instead of neutral grey
-            pal = {
-                panel = theme.Panel2,       panelStroke = theme.Border2,
-                body = theme.Panel,         bodyStroke = theme.Border,
-                well = theme.InsetDark,     wellStroke = theme.Border,
-                field = theme.Background2,  fieldStroke = theme.Border2,
-                button = theme.ElementBox,  buttonHover = theme.ElementBoxHover,
-            }
-        end
 
         local backdrop = new("Frame", {
             Name = "Backdrop", BackgroundColor3 = Color3.new(0, 0, 0),
