@@ -4285,7 +4285,7 @@ local function createWindowImpl(self, config)
     end
 
     -- Gen 2: the floating button is a SQUARE with only the icon (no title). floatingSize = 48 (default) sets its side,
-    -- floatingWidth / floatingHeight still override. The icon is config.floatingIcon, else config.Image. Both empty = no logo / image (the first letter of the title is shown).
+    -- floatingWidth / floatingHeight still override. The icon is config.floatingIcon, else config.Image. Both empty = nothing is drawn inside the button.
     local floatingWidth = tonumber(config.floatingWidth) or tonumber(config.floatingSize) or 48
     local floatingHeight = tonumber(config.floatingHeight) or tonumber(config.floatingSize) or 48
     local floating = new("TextButton", {
@@ -4369,13 +4369,6 @@ local function createWindowImpl(self, config)
         floatingIcon.Position = UDim2.fromScale(0.5, 0.5)
         floatingIcon.BorderSizePixel = 0
         addScale(floatingIcon, 1)
-    else
-        new("TextLabel", { -- no Image given (or it could not load): NO logo, just the first letter of the title
-            BackgroundTransparency = 1, BorderSizePixel = 0,
-            Text = string.upper(string.sub(tostring(config.floatingTitle or config.name or "D"), 1, 1)),
-            TextColor3 = theme.Text, Font = Enum.Font.GothamBold, TextSize = 18,
-            Size = UDim2.fromScale(1, 1), ZIndex = 123,
-        }, floating)
     end
     -- The floating button has ONE position. It is set a single time (a default spot just above the window) and after
     -- that it changes ONLY when the player drags it. Opening / closing, resizing or scaling the window, and
