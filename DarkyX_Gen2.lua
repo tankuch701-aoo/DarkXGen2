@@ -3245,25 +3245,20 @@ local function createWindowImpl(self, config)
             window._HeaderColor = color
         end
         window._HeaderPaint, window._HeaderOriginal, window._HeaderCard = paintHeader, headerColor, headerCard
-        -- NEW logo: config.Image (lucide name, asset id or rbxassetid://). NO box around it, and a bigger icon (34 px).
-        -- If the icon cannot be loaded, the new DarkyX logo is used (never an empty spot).
+        -- Window logo: config.Image ONLY (lucide name, asset id or rbxassetid://). NO box around it, a bigger icon (34 px).
+        -- config.Image empty / nil / 0  ->  NO logo and NO image at all (the loading-screen logo is never reused here):
+        -- the window title simply takes the logo's place at the left edge.
         local logoValue = config.Image
-        if isBlankAsset(logoValue) then logoValue = config.Icon end
         local LOGO = 34
         local logo = (not isBlankAsset(logoValue)) and makeIcon(topBar, logoValue, LOGO, Color3.new(1, 1, 1), 14) or nil
-        if not logo then logo = makeIcon(topBar, DEFAULT_LOADING_ICON, LOGO, Color3.new(1, 1, 1), 14) end
         if logo then
             logo.Name = "Logo"
             logo.AnchorPoint = Vector2.new(0, 0.5)
             logo.Position = UDim2.fromOffset(14, 29)
+            titleWrap.Position = UDim2.fromOffset(58, 8) -- next to the logo
         else
-            new("TextLabel", {
-                Name = "Logo", BackgroundTransparency = 1, Text = string.upper(string.sub(tostring(config.name or "D"), 1, 1)),
-                TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 26,
-                Position = UDim2.fromOffset(14, 12), Size = UDim2.fromOffset(LOGO, LOGO), ZIndex = 14,
-            }, topBar)
+            titleWrap.Position = UDim2.fromOffset(16, 8) -- no logo: the title takes its place
         end
-        titleWrap.Position = UDim2.fromOffset(58, 8)
     end
     -- the title shrinks with the window and never runs into the buttons on the right (window._HeaderReserve px reserved)
     titleWrap.Size = UDim2.new(1, -(titleWrap.Position.X.Offset + window._HeaderReserve), 0, 42)
@@ -4290,7 +4285,7 @@ local function createWindowImpl(self, config)
     end
 
     -- Gen 2: the floating button is a SQUARE with only the icon (no title). floatingSize = 48 (default) sets its side,
-    -- floatingWidth / floatingHeight still override. The icon is config.floatingIcon, else config.Image.
+    -- floatingWidth / floatingHeight still override. The icon is config.floatingIcon, else config.Image. Both empty = no logo / image (the first letter of the title is shown).
     local floatingWidth = tonumber(config.floatingWidth) or tonumber(config.floatingSize) or 48
     local floatingHeight = tonumber(config.floatingHeight) or tonumber(config.floatingSize) or 48
     local floating = new("TextButton", {
@@ -4367,15 +4362,15 @@ local function createWindowImpl(self, config)
     floating.MouseButton1Down:Connect(playFloatingShine)
     -- ONLY the icon / image, centered in the square (about 56% of the button: 27 px on the default 48 px button)
     local floatingIconSize = math.floor(math.min(floatingWidth, floatingHeight) * 0.56)
-    local floatingIcon = makeIcon(floating, (not isBlankAsset(config.floatingIcon) and config.floatingIcon) or (not isBlankAsset(config.Image) and config.Image) or DEFAULT_LOADING_ICON, floatingIconSize, Color3.new(1, 1, 1), 123)
-    if not floatingIcon then floatingIcon = makeIcon(floating, DEFAULT_LOADING_ICON, floatingIconSize, Color3.new(1, 1, 1), 123) end -- the icon could not load: the new logo
+    local floatingValue = (not isBlankAsset(config.floatingIcon) and config.floatingIcon) or (not isBlankAsset(config.Image) and config.Image) or nil
+    local floatingIcon = floatingValue and makeIcon(floating, floatingValue, floatingIconSize, Color3.new(1, 1, 1), 123) or nil
     if floatingIcon then
         floatingIcon.AnchorPoint = Vector2.new(0.5, 0.5)
         floatingIcon.Position = UDim2.fromScale(0.5, 0.5)
         floatingIcon.BorderSizePixel = 0
         addScale(floatingIcon, 1)
     else
-        new("TextLabel", { -- no icon could be resolved: the first letter of the title
+        new("TextLabel", { -- no Image given (or it could not load): NO logo, just the first letter of the title
             BackgroundTransparency = 1, BorderSizePixel = 0,
             Text = string.upper(string.sub(tostring(config.floatingTitle or config.name or "D"), 1, 1)),
             TextColor3 = theme.Text, Font = Enum.Font.GothamBold, TextSize = 18,
