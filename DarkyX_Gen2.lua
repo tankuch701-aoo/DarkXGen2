@@ -5157,7 +5157,7 @@ local function createWindowImpl(self, config)
     end
 
     local function selectTab(tab)
-        if (sidebarLayout or tab.Side) and settingsPageOpen then closeSettingsPage() end -- tab menu stays usable beside the settings page
+        if (sidebarLayout or tab.Side or tab._OmniDock) and settingsPageOpen then closeSettingsPage() end -- tab menu stays usable beside the settings page
         if currentTab == tab then
             if tab.TabFxPulse then tab.TabFxPulse() end
             return
@@ -6454,11 +6454,14 @@ local function createWindowImpl(self, config)
         local GAP, ROW_H, ROW_GAP = 10, 60, 8
         local MIN_W, MAX_W = 56, 92
         local EDGE = 6 -- padding of the box around the tiles
+        local O = {} -- Omni tab system (see CreateOmniTab below); a table so it costs one local only
 
         -- the rail is a child of the window: it moves, scales and hides together with it (nothing is polled every frame)
         local function railPos(rec, shift)
             shift = shift or 0
             if rec.Side == "Left" then return UDim2.new(0, -GAP + shift, 0, 0) end
+            if rec.Side == "Top" then return UDim2.new(0.5, 0, 0, -GAP + shift) end -- Omni bar above the window (anchor 0.5, 1)
+            if rec.Side == "Under" then return UDim2.new(0.5, 0, 1, GAP + shift) end -- Omni bar underneath the window (anchor 0.5, 0)
             return UDim2.new(1, GAP + shift, 0, 0)
         end
 
@@ -6488,7 +6491,7 @@ local function createWindowImpl(self, config)
         -- slide out of the window's edge (used when the window finished opening / was restored)
         local function playIn()
             for _, rec in pairs(panels) do
-                rec.Body.Position = railPos(rec, rec.Side == "Left" and 26 or -26)
+                rec.Body.Position = railPos(rec, ({Left = 26, Right = -26, Top = 22, Under = -22})[rec.Side] or -26)
                 tween(rec.Body, 0.4, {Position = railPos(rec)}, Enum.EasingStyle.Quint)
             end
         end
@@ -6502,7 +6505,7 @@ local function createWindowImpl(self, config)
             else
                 task.delay(0.32, function()
                     if mine ~= railToken or window.Destroyed or window._Minimized then return end
-                    for _, rec in pairs(panels) do rec.Body.Visible = true end
+                    for _, rec in pairs(panels) do rec.Body.Visible = #rec.Tabs > 0 end
                     playIn()
                 end)
             end
@@ -6527,6 +6530,7 @@ local function createWindowImpl(self, config)
         window._FitFloatPanel = function(side)
             local rec = panels[side]
             if not rec then return end
+            if side == "Top" or side == "Under" then return O.FitBar(rec) end
             local widest = 0
             for _, other in ipairs(rec.Tabs) do widest = math.max(widest, other.Width or 0) end
             rec.Width = math.clamp(widest, MIN_W, MAX_W) + EDGE * 2
@@ -6544,13 +6548,24 @@ local function createWindowImpl(self, config)
             if sidebarLayout then return end
             local hasTop = false
             for _, other in ipairs(window.Tabs) do
-                if not other.Side then hasTop = true; break end
+                if other._OmniDock then -- Omni tabs: only the Header dock uses the top tab bar
+                    if other._OmniDock == "Header" then hasTop = true; break end
+                elseif not other.Side then hasTop = true; break end
             end
             local hideTop = (not hasTop) and window._FloatTabsUsed == true
             window._TabShellWanted = not hideTop
             if not settingsPageOpen then tabShell.Visible = not hideTop end
-            pages.Position = hideTop and UDim2.fromOffset(0, 2) or UDim2.fromOffset(0, 50)
-            pages.Size = hideTop and UDim2.new(1, 0, 1, -2) or UDim2.new(1, 0, 1, -50)
+            local topOffset = hideTop and 2 or 50
+            -- Omni sidebar (SidebarLayout = true): inside the UI library, the pages sit to its right
+            local sideRec = O.SideRec
+            local sideW = (sideRec and #sideRec.Tabs > 0) and (O.SideW + 10) or 0
+            if sideRec then
+                sideRec.Body.Visible = #sideRec.Tabs > 0
+                sideRec.Body.Position = UDim2.fromOffset(0, topOffset)
+                sideRec.Body.Size = UDim2.new(0, O.SideW, 1, -topOffset)
+            end
+            pages.Position = UDim2.fromOffset(sideW, topOffset)
+            pages.Size = UDim2.new(1, -sideW, 1, -topOffset)
         end
 
         function window:CreateLeftTab(tabConfig)
@@ -6560,6 +6575,411 @@ local function createWindowImpl(self, config)
         function window:CreateRightTab(tabConfig)
             if type(tabConfig) == "string" then tabConfig = {Title = tabConfig} end
             return window:CreateTab(tabConfig, "Right")
+        end
+
+        -- =================================================================
+        -- OMNI TAB   local Omni = window:CreateOmniTab({ Title = "OmniTab", Icon = "rbxassetid://1234", Layout = "Left" })
+        --
+        -- A normal tab (Sections / Buttons / Toggles ... all work on it) whose TAB BUTTON can be moved anywhere: hold it and drag,
+        -- the drop zones light up around / inside the window, let go over one and the tab is there. Drag it again to move it again.
+        --   Layout = "Left" / "Right"  the floating tab menu on the left / right of the window
+        --            "Top"  / "Under"  a floating tab bar above / underneath the window
+        --            true               SidebarLayout: the tab menu lives INSIDE the UI library, on its left side
+        --            false              SidebarLayout off: the tab bar in the header of the UI library (under the title bar)
+        --   (also accepted: "Sidebar", "SidebarLayout", "Header", "Underneath", "Bottom" ...)
+        --   Draggable = false           the tab stays where Layout put it (it can still be moved with Omni:SetLayout(...))
+        --   OnLayoutChanged = function(layout) end   fires after every move (layout is "Left" / "Right" / "Top" / "Under" / true / false)
+        --   Omni:SetLayout(v)  Omni:GetLayout()  Omni:SetDraggable(bool)
+        -- =================================================================
+        O.Counter = 1000
+        O.SideW = 112
+        O.ZoneLabels = {
+            Left = "LEFT", Right = "RIGHT", Top = "TOP", Under = "UNDER",
+            Sidebar = "SIDEBAR  ( true )", Header = "HEADER  ( false )",
+        }
+
+        function O.Normalize(value)
+            if value == true then return "Sidebar" end
+            if value == false then return "Header" end
+            local text = string.lower(tostring(value == nil and "Left" or value))
+            text = (string.gsub(text, "[^%a]", ""))
+            if text == "right" then return "Right" end
+            if text == "top" or text == "above" then return "Top" end
+            if text == "under" or text == "underneath" or text == "bottom" or text == "below" or text == "down" then return "Under" end
+            if text == "true" or text == "sidebar" or text == "sidebarlayout" or text == "side" or text == "inside" or text == "inner" then return "Sidebar" end
+            if text == "false" or text == "header" or text == "topbar" or text == "tabbar" or text == "classic" or text == "head" then return "Header" end
+            return "Left"
+        end
+
+        function O.Public(dock)
+            if dock == "Sidebar" then return true end
+            if dock == "Header" then return false end
+            return dock
+        end
+
+        -- a floating horizontal tab bar above (Top) / underneath (Under) the window
+        function O.EnsureBar(dock)
+            local rec = panels[dock]
+            if rec then return rec end
+            rec = {Side = dock, Tabs = {}, Width = 60}
+            rec.Body = new("Frame", {
+                Name = "FloatTabs" .. dock, BackgroundColor3 = lightUi and theme.Panel or Color3.fromRGB(16, 16, 18),
+                BorderSizePixel = 0, Active = false, Visible = false,
+                AnchorPoint = dock == "Top" and Vector2.new(0.5, 1) or Vector2.new(0.5, 0),
+                Size = UDim2.fromOffset(60, 34 + EDGE * 2), ZIndex = 20,
+            }, main)
+            rec.Body.Position = railPos(rec)
+            window._StyleButton(rec.Body, UDim.new(0, CORNER_LARGE))
+            rec.List = new("ScrollingFrame", {
+                Name = "Tabs", BackgroundTransparency = 1, BorderSizePixel = 0,
+                Size = UDim2.fromScale(1, 1), CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.X,
+                ScrollBarThickness = 0, ScrollingDirection = Enum.ScrollingDirection.X, ZIndex = 21,
+            }, rec.Body)
+            new("UIListLayout", {
+                FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6),
+                SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center,
+            }, rec.List)
+            new("UIPadding", {
+                PaddingLeft = UDim.new(0, EDGE), PaddingRight = UDim.new(0, EDGE),
+                PaddingTop = UDim.new(0, EDGE), PaddingBottom = UDim.new(0, EDGE),
+            }, rec.List)
+            panels[dock] = rec
+            return rec
+        end
+
+        function O.FitBar(rec)
+            local total = 0
+            for _, other in ipairs(rec.Tabs) do total += (other.Width or 70) end
+            total += math.max(#rec.Tabs - 1, 0) * 6
+            rec.Body.Visible = #rec.Tabs > 0 and not window._Minimized
+            rec.Body.Size = UDim2.fromOffset(math.clamp(total + EDGE * 2, 60, math.max(windowWidth, 120)), 34 + EDGE * 2)
+        end
+
+        -- the sidebar INSIDE the UI library (SidebarLayout = true): pages move to its right
+        function O.EnsureSidebar()
+            if O.SideRec then return O.SideRec end
+            local rec = {Side = "Sidebar", Tabs = {}}
+            rec.Body = new("ScrollingFrame", {
+                Name = "OmniSidebar", BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false,
+                Position = UDim2.fromOffset(0, 50), Size = UDim2.new(0, O.SideW, 1, -50),
+                CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+                ScrollBarThickness = 0, ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 9,
+            }, content)
+            new("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, rec.Body)
+            new("UIPadding", {
+                PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 2), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4),
+            }, rec.Body)
+            rec.List = rec.Body
+            O.SideRec = rec
+            return rec
+        end
+
+        -- the tab collection of a dock (nil when that dock was never created)
+        function O.TabsOf(dock)
+            if dock == "Sidebar" then return O.SideRec and O.SideRec.Tabs or nil end
+            if dock == "Header" then return O.HeaderTabs end
+            return panels[dock] and panels[dock].Tabs or nil
+        end
+        O.HeaderTabs = {}
+
+        local function omniTextWidth(tab)
+            local ok, size = pcall(function()
+                return TextService:GetTextSize(tab.Name, tab.TabText.TextSize, tab.TabText.Font, Vector2.new(1000, 40))
+            end)
+            return ok and size.X or (#tab.Name * 6.5)
+        end
+
+        -- the look of the tab button in its dock: "tile" (Left / Right rail), "pill" (Top / Under / Header), "row" (Sidebar)
+        function O.Style(tab, mode)
+            tab._OmniMode = mode
+            local button, icon, text = tab.TabButton, tab.Icon, tab.TabText
+            local textW = math.ceil(omniTextWidth(tab))
+            if mode == "tile" then
+                button.Size = UDim2.new(1, 0, 0, 60)
+                if icon then
+                    icon.Size = UDim2.fromOffset(26, 26)
+                    icon.AnchorPoint = Vector2.new(0.5, 0)
+                    icon.Position = UDim2.new(0.5, 0, 0, 8)
+                end
+                text.TextSize = 9
+                text.TextXAlignment = Enum.TextXAlignment.Center
+                text.Position = UDim2.new(0, 3, 0, 38)
+                text.Size = UDim2.new(1, -6, 0, 16)
+                tab.Width = textW + 3 + 7 + 7
+            elseif mode == "row" then
+                button.Size = UDim2.new(1, 0, 0, 40)
+                if icon then
+                    icon.Size = UDim2.fromOffset(16, 16)
+                    icon.AnchorPoint = Vector2.new(0, 0.5)
+                    icon.Position = UDim2.new(0, 12, 0.5, 0)
+                end
+                local left = icon and 36 or 14
+                text.TextSize = 11
+                text.TextXAlignment = Enum.TextXAlignment.Left
+                text.Position = UDim2.fromOffset(left, 0)
+                text.Size = UDim2.new(1, -(left + 8), 1, 0)
+                tab.Width = textW + left + 12
+            else -- pill
+                local left = icon and 32 or 12
+                local width = math.clamp(textW + left + 12, 58, 300)
+                button.Size = UDim2.fromOffset(width, 34)
+                if icon then
+                    icon.Size = UDim2.fromOffset(16, 16)
+                    icon.AnchorPoint = Vector2.new(0, 0.5)
+                    icon.Position = UDim2.new(0, 10, 0.5, 0)
+                end
+                text.TextSize = 11
+                text.TextXAlignment = Enum.TextXAlignment.Left
+                text.Position = UDim2.fromOffset(left, 0)
+                text.Size = UDim2.new(1, -(left + 8), 1, 0)
+                tab.Width = width
+            end
+        end
+
+        function O.Refit()
+            for side in pairs(panels) do window._FitFloatPanel(side) end
+            local sideRec = O.SideRec
+            if sideRec then
+                local widest = 0
+                for _, other in ipairs(sideRec.Tabs) do widest = math.max(widest, other.Width or 0) end
+                O.SideW = math.clamp(widest + 8, 96, 168)
+            end
+            window._RefreshTabShell()
+        end
+
+        -- put a tab into a dock (initial = true: first placement, keeps the creation order)
+        function O.Place(tab, dock, initial)
+            local old = tab._OmniDock
+            if old then
+                local list = O.TabsOf(old)
+                if list then
+                    for index, other in ipairs(list) do
+                        if other == tab then table.remove(list, index); break end
+                    end
+                end
+            end
+            tab._OmniDock = dock
+            local button = tab.TabButton
+            local parent, mode
+            if dock == "Left" or dock == "Right" then
+                local rec = window._EnsureFloatPanel(dock)
+                table.insert(rec.Tabs, tab)
+                parent, mode = rec.List, "tile"
+                tab.Side = dock
+            elseif dock == "Top" or dock == "Under" then
+                local rec = O.EnsureBar(dock)
+                table.insert(rec.Tabs, tab)
+                parent, mode = rec.List, "pill"
+                tab.Side = nil
+            elseif dock == "Sidebar" then
+                local rec = O.EnsureSidebar()
+                table.insert(rec.Tabs, tab)
+                parent, mode = rec.Body, "row"
+                tab.Side = nil
+            else
+                table.insert(O.HeaderTabs, tab)
+                parent, mode = tabBar, "pill"
+                tab.Side = nil
+            end
+            if not initial then
+                O.Counter += 1
+                button.LayoutOrder = O.Counter
+            end
+            O.Style(tab, mode)
+            button.Parent = parent
+            O.Refit()
+            if old and old ~= dock and tab.TabFxPulse and currentTab == tab then tab.TabFxPulse() end
+        end
+
+        -- hold + drag the tab button: drop zones light up, let go over one to move the tab there
+        function O.Hook(tab)
+            local button = tab.TabButton
+            button.InputBegan:Connect(function(input)
+                if tab.Draggable == false or O.Dragging or window.Destroyed then return end
+                local kind = input.UserInputType
+                if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch then return end
+                local startPoint = Vector2.new(input.Position.X, input.Position.Y)
+                local startClock = os.clock()
+                local started = false
+                local ghost, layer, zones, hot
+                local moveConn, endConn, focusConn
+
+                local function setHot(zone)
+                    if zone == hot then return end
+                    if hot then
+                        tween(hot.Frame, 0.12, {BackgroundTransparency = 0.88})
+                        tween(hot.Stroke, 0.12, {Transparency = 0.55})
+                    end
+                    hot = zone
+                    if zone then
+                        tween(zone.Frame, 0.12, {BackgroundTransparency = 0.6})
+                        tween(zone.Stroke, 0.12, {Transparency = 0})
+                    end
+                end
+
+                local function cleanup(drop)
+                    if moveConn then moveConn:Disconnect(); moveConn = nil end
+                    if endConn then endConn:Disconnect(); endConn = nil end
+                    if focusConn then focusConn:Disconnect(); focusConn = nil end
+                    local target = hot
+                    if ghost then ghost:Destroy(); ghost = nil end
+                    if layer then layer:Destroy(); layer = nil end
+                    if started then
+                        O.Dragging = nil
+                        button.Visible = true
+                        if drop and target and target.Dock ~= tab._OmniDock then
+                            O.Place(tab, target.Dock)
+                            local callback = tab.OnLayoutChanged
+                            if type(callback) == "function" then task.spawn(pcall, callback, O.Public(target.Dock)) end
+                        end
+                    end
+                    started = false
+                end
+
+                local function begin()
+                    started = true
+                    O.Dragging = tab
+                    local absSize = button.AbsoluteSize
+                    local scale = math.max(main.AbsoluteSize.X / math.max(windowWidth, 1), 0.05)
+                    local accent = window._SelectColor or theme.Accent
+                    -- zones
+                    layer = new("Frame", {
+                        Name = "OmniDropZones", BackgroundTransparency = 1, Active = false,
+                        Size = UDim2.fromScale(1, 1), ZIndex = 590,
+                    }, screenGui)
+                    local mp, ms = main.AbsolutePosition, main.AbsoluteSize
+                    local topY = (58 + (window._ToolbarH or 0)) * scale
+                    local defs = {
+                        {Dock = "Sidebar", x = mp.X + 10 * scale, y = mp.Y + topY + 50 * scale, w = 132 * scale, h = ms.Y - topY - 62 * scale},
+                        {Dock = "Header", x = mp.X + 10 * scale, y = mp.Y + topY, w = ms.X - 20 * scale, h = 46 * scale},
+                        {Dock = "Left", x = mp.X - 112, y = mp.Y, w = 108, h = ms.Y},
+                        {Dock = "Right", x = mp.X + ms.X + 4, y = mp.Y, w = 108, h = ms.Y},
+                        {Dock = "Top", x = mp.X, y = mp.Y - 66, w = ms.X, h = 62},
+                        {Dock = "Under", x = mp.X, y = mp.Y + ms.Y + 4, w = ms.X, h = 62},
+                    }
+                    zones = {}
+                    for _, def in ipairs(defs) do
+                        if def.w > 12 and def.h > 12 then
+                            def.Frame = new("Frame", {
+                                Name = def.Dock, BackgroundColor3 = accent, BackgroundTransparency = 0.88, BorderSizePixel = 0, Active = false,
+                                Position = UDim2.fromOffset(def.x, def.y), Size = UDim2.fromOffset(def.w, def.h), ZIndex = 591,
+                            }, layer)
+                            corner(def.Frame, UDim.new(0, 12))
+                            def.Stroke = stroke(def.Frame, accent, 0.55, 1.5)
+                            new("TextLabel", {
+                                BackgroundTransparency = 1, Text = O.ZoneLabels[def.Dock] .. (def.Dock == tab._OmniDock and "  •" or ""),
+                                TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 11, TextWrapped = true,
+                                Size = UDim2.fromScale(1, 1), ZIndex = 592,
+                            }, def.Frame)
+                            table.insert(zones, def)
+                        end
+                    end
+                    -- ghost: a copy of the tab button that follows the pointer
+                    local ok, clone = pcall(function() return button:Clone() end)
+                    ghost = (ok and clone) or new("Frame", {BackgroundColor3 = elementBox})
+                    ghost.Name = "OmniGhost"
+                    ghost.AnchorPoint = Vector2.new(0.5, 0.5)
+                    ghost.Size = UDim2.fromOffset(absSize.X / scale, absSize.Y / scale)
+                    ghost.Position = UDim2.fromOffset(startPoint.X, startPoint.Y)
+                    pcall(function() ghost.Visible = true; ghost.Active = false; ghost.Interactable = false end)
+                    for _, descendant in ipairs(ghost:GetDescendants()) do
+                        if descendant:IsA("GuiObject") then descendant.ZIndex = descendant.ZIndex + 600 end
+                    end
+                    ghost.ZIndex = 600
+                    local ghostScale = new("UIScale", {Scale = scale}, ghost)
+                    ghost.Parent = screenGui
+                    tween(ghostScale, 0.12, {Scale = scale * 1.08})
+                    button.Visible = false
+                end
+
+                local function pointerMoved(position)
+                    local point = Vector2.new(position.X, position.Y)
+                    if not started then
+                        local distance = (point - startPoint).Magnitude
+                        if kind == Enum.UserInputType.Touch then
+                            if os.clock() - startClock >= 0.25 then
+                                if distance > 6 then begin() end
+                            elseif distance > 14 then
+                                cleanup(false) -- a swipe, not a hold: leave it to the scrolling
+                                return
+                            end
+                        elseif distance > 10 then
+                            begin()
+                        end
+                        if not started then return end
+                    end
+                    if ghost then ghost.Position = UDim2.fromOffset(point.X, point.Y) end
+                    local found
+                    for _, zone in ipairs(zones or {}) do
+                        if point.X >= zone.x and point.X <= zone.x + zone.w and point.Y >= zone.y and point.Y <= zone.y + zone.h then
+                            found = zone
+                            break
+                        end
+                    end
+                    setHot(found)
+                end
+
+                moveConn = UserInputService.InputChanged:Connect(function(changed)
+                    if kind == Enum.UserInputType.Touch then
+                        if changed ~= input then return end
+                    elseif changed.UserInputType ~= Enum.UserInputType.MouseMovement then
+                        return
+                    end
+                    pointerMoved(changed.Position)
+                end)
+                endConn = UserInputService.InputEnded:Connect(function(ended)
+                    if kind == Enum.UserInputType.Touch then
+                        if ended ~= input then return end
+                    elseif ended.UserInputType ~= Enum.UserInputType.MouseButton1 then
+                        return
+                    end
+                    cleanup(true)
+                end)
+                focusConn = UserInputService.WindowFocusReleased:Connect(function() cleanup(false) end)
+            end)
+        end
+
+        function window:CreateOmniTab(omniConfig)
+            if type(omniConfig) == "string" then omniConfig = {Title = omniConfig} end
+            omniConfig = omniConfig or {}
+            local settings = ci(omniConfig)
+            local layoutValue = settings.layout
+            if layoutValue == nil then layoutValue = settings.sidebarlayout end
+            local dock = O.Normalize(layoutValue)
+            -- a normal tab (it starts in the Left tab menu, then its button is moved to its dock)
+            local tab = window:CreateTab(omniConfig, "Left")
+            local leftTabs = panels.Left and panels.Left.Tabs
+            if leftTabs then
+                for index, other in ipairs(leftTabs) do
+                    if other == tab then table.remove(leftTabs, index); break end
+                end
+            end
+            tab.IsOmni = true
+            tab.Draggable = settings.draggable ~= false
+            tab.OnLayoutChanged = settings.onlayoutchanged
+            if type(tab.OnLayoutChanged) ~= "function" then tab.OnLayoutChanged = nil end
+            O.Place(tab, dock, true)
+            O.Hook(tab)
+            table.insert(O.Tabs, tab)
+
+            local baseSetName = tab.SetName
+            function tab:SetName(newName)
+                baseSetName(tab, newName)
+                O.Style(tab, tab._OmniMode or "tile")
+                O.Refit()
+                return tab
+            end
+            function tab:SetLayout(value)
+                local newDock = O.Normalize(value)
+                if newDock ~= tab._OmniDock then O.Place(tab, newDock) end
+                return tab
+            end
+            function tab:GetLayout() return O.Public(tab._OmniDock) end
+            function tab:SetDraggable(value)
+                tab.Draggable = value ~= false
+                return tab
+            end
+            return tab
         end
     end
 
@@ -9881,6 +10301,7 @@ local function createWindowImpl(self, config)
             window.CreateTab = function() return inert() end
             window.CreateLeftTab = function() return inert() end
             window.CreateRightTab = function() return inert() end
+            window.CreateOmniTab = function() return inert() end
             window.CreateTag = function() return inert() end
             content.Visible = false
             searchButton.Visible = false
