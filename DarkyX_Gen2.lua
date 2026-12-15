@@ -2736,8 +2736,8 @@ local function createWindowImpl(self, config)
     local SIDE_SCALE = 0.36 -- sidebarLayout = true: the sidebar is UDim2.new(0.36, 0, 1, 0) of the page area
     -- Auto: profile + username only exist when sidebarLayout = true (shown underneath the tab menu).
     -- When sidebarLayout = false they are automatically hidden (not created), so nothing can error.
-    local showUserProfile = sidebarLayout
-    local showUsername = sidebarLayout
+    local showUserProfile = true -- the Omni sidebar (Layout = true) shows the avatar + name under its tabs
+    local showUsername = true
     -- Default window size is 550 x 340 and the default scale is 1. Set your own start values in CreateWindow:
     --     Size    = UDim2.fromOffset(600, 250),   -- (also accepts Vector2, {600, 250} or "600x250")
     --     UIScale = "0.7",                        -- (a number or a string, 0.4 - 2.0)
@@ -6461,7 +6461,7 @@ local function createWindowImpl(self, config)
             shift = shift or 0
             if rec.Side == "Left" then return UDim2.new(0, -GAP + shift, 0, 0) end
             if rec.Side == "Top" then return UDim2.new(0.5, 0, 0, -GAP + shift) end -- Omni bar above the window (anchor 0.5, 1)
-            if rec.Side == "Under" then return UDim2.new(0.5, 0, 1, GAP + shift) end -- Omni bar underneath the window (anchor 0.5, 0)
+            if rec.Side == "Under" then return UDim2.new(0.5, 0, 1, GAP + 26 + shift) end -- Omni bar underneath the window (anchor 0.5, 0), BELOW the window's drag bar (it spans 6..30 px under the window)
             return UDim2.new(1, GAP + shift, 0, 0)
         end
 
@@ -6560,9 +6560,16 @@ local function createWindowImpl(self, config)
             local sideRec = O.SideRec
             local sideW = (sideRec and #sideRec.Tabs > 0) and (O.SideW + 10) or 0
             if sideRec then
-                sideRec.Body.Visible = #sideRec.Tabs > 0
+                local shown = #sideRec.Tabs > 0
+                local profileH = (shown and O.ProfileOn and sideRec.Profile) and 48 or 0
+                sideRec.Body.Visible = shown
                 sideRec.Body.Position = UDim2.fromOffset(0, topOffset)
-                sideRec.Body.Size = UDim2.new(0, O.SideW, 1, -topOffset)
+                sideRec.Body.Size = UDim2.new(0, O.SideW, 1, -topOffset - profileH)
+                if sideRec.Profile then
+                    sideRec.Profile.Visible = profileH > 0
+                    sideRec.Profile.Position = UDim2.new(0, 2, 1, -44)
+                    sideRec.Profile.Size = UDim2.new(0, O.SideW - 4, 0, 44)
+                end
             end
             pages.Position = UDim2.fromOffset(sideW, topOffset)
             pages.Size = UDim2.new(1, -sideW, 1, -topOffset)
@@ -6595,7 +6602,7 @@ local function createWindowImpl(self, config)
         O.SideW = 112
         O.ZoneLabels = {
             Left = "LEFT", Right = "RIGHT", Top = "TOP", Under = "UNDER",
-            Sidebar = "SIDEBAR  ( true )", Header = "HEADER  ( false )",
+            Sidebar = "SIDEBAR", Header = "HEADER",
         }
 
         function O.Normalize(value)
@@ -6671,6 +6678,18 @@ local function createWindowImpl(self, config)
             }, rec.Body)
             rec.List = rec.Body
             O.SideRec = rec
+            -- the old SidebarLayout elements: user profile (avatar + name) under the tabs, and its Settings toggle
+            O.ProfileOn = true
+            rec.Profile = buildProfile(content, UDim2.new(0, 2, 1, -44), UDim2.new(0, O.SideW - 4, 0, 44), 32)
+            rec.Profile.Visible = false
+            local okRow, applyProfile, profileState = pcall(makeSettingsToggleRow, 1, "User Profile & Username", "Show your avatar and name in the sidebar.", true, function(on)
+                O.ProfileOn = on ~= false
+                window._RefreshTabShell()
+            end)
+            if okRow then
+                window._ProfileToggle = function(value) applyProfile(value) end
+                window._ProfileState = profileState
+            end
             return rec
         end
 
@@ -6807,13 +6826,15 @@ local function createWindowImpl(self, config)
                 local function setHot(zone)
                     if zone == hot then return end
                     if hot then
-                        tween(hot.Frame, 0.12, {BackgroundTransparency = 0.88})
-                        tween(hot.Stroke, 0.12, {Transparency = 0.55})
+                        tween(hot.Chip, 0.12, {BackgroundTransparency = 0.3})
+                        tween(hot.ChipScale, 0.12, {Scale = 1})
+                        tween(hot.Stroke, 0.12, {Transparency = 1})
                     end
                     hot = zone
                     if zone then
-                        tween(zone.Frame, 0.12, {BackgroundTransparency = 0.6})
-                        tween(zone.Stroke, 0.12, {Transparency = 0})
+                        tween(zone.Chip, 0.12, {BackgroundTransparency = 0})
+                        tween(zone.ChipScale, 0.12, {Scale = 1.18})
+                        tween(zone.Stroke, 0.12, {Transparency = 0.25})
                     end
                 end
 
@@ -6855,22 +6876,30 @@ local function createWindowImpl(self, config)
                         {Dock = "Left", x = mp.X - 112, y = mp.Y, w = 108, h = ms.Y},
                         {Dock = "Right", x = mp.X + ms.X + 4, y = mp.Y, w = 108, h = ms.Y},
                         {Dock = "Top", x = mp.X, y = mp.Y - 66, w = ms.X, h = 62},
-                        {Dock = "Under", x = mp.X, y = mp.Y + ms.Y + 4, w = ms.X, h = 62},
+                        {Dock = "Under", x = mp.X, y = mp.Y + ms.Y + 30 * scale, w = ms.X, h = 62},
                     }
                     zones = {}
                     for _, def in ipairs(defs) do
                         if def.w > 12 and def.h > 12 then
-                            def.Frame = new("Frame", {
-                                Name = def.Dock, BackgroundColor3 = accent, BackgroundTransparency = 0.88, BorderSizePixel = 0, Active = false,
+                            -- the drop area itself is invisible (only a thin outline shows on the one under the pointer);
+                            -- what you see is a small label chip in its middle
+                            def.Outline = new("Frame", {
+                                Name = def.Dock, BackgroundTransparency = 1, BorderSizePixel = 0, Active = false,
                                 Position = UDim2.fromOffset(def.x, def.y), Size = UDim2.fromOffset(def.w, def.h), ZIndex = 591,
                             }, layer)
-                            corner(def.Frame, UDim.new(0, 12))
-                            def.Stroke = stroke(def.Frame, accent, 0.55, 1.5)
-                            new("TextLabel", {
-                                BackgroundTransparency = 1, Text = O.ZoneLabels[def.Dock] .. (def.Dock == tab._OmniDock and "  •" or ""),
-                                TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 11, TextWrapped = true,
-                                Size = UDim2.fromScale(1, 1), ZIndex = 592,
-                            }, def.Frame)
+                            corner(def.Outline, UDim.new(0, 10))
+                            def.Stroke = stroke(def.Outline, accent, 1, 1.5)
+                            local label = O.ZoneLabels[def.Dock] .. (def.Dock == tab._OmniDock and " •" or "")
+                            def.Chip = new("TextLabel", {
+                                Name = def.Dock .. "Chip", BackgroundColor3 = accent, BackgroundTransparency = 0.3, BorderSizePixel = 0,
+                                AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(def.x + def.w / 2, def.y + def.h / 2),
+                                Size = UDim2.fromOffset(#label * 6 + 20, 20), Text = label, TextColor3 = Color3.new(1, 1, 1),
+                                Font = Enum.Font.GothamBold, TextSize = 9, ZIndex = 592,
+                            }, layer)
+                            corner(def.Chip, UDim.new(1, 0))
+                            stroke(def.Chip, Color3.new(1, 1, 1), 0.75, 1)
+                            def.ChipScale = new("UIScale", {Scale = 0.9}, def.Chip)
+                            tween(def.ChipScale, 0.15, {Scale = 1})
                             table.insert(zones, def)
                         end
                     end
