@@ -6811,13 +6811,27 @@ local function createWindowImpl(self, config)
         end
 
         -- hold + drag the tab button: drop zones light up, let go over one to move the tab there
+        -- screen position of a pointer, in the same space as the ScreenGui (IgnoreGuiInset = true). InputObject.Position does NOT include
+        -- the top-bar inset, GetMouseLocation() does: that was the "wrong position".
+        function O.Point(position, isTouch)
+            if not isTouch then
+                local okMouse, location = pcall(function() return UserInputService:GetMouseLocation() end)
+                if okMouse then return Vector2.new(location.X, location.Y) end
+            end
+            local inset = Vector2.zero
+            local okInset, value = pcall(function() return game:GetService("GuiService"):GetGuiInset() end)
+            if okInset and value then inset = value end
+            return Vector2.new(position.X + inset.X, position.Y + inset.Y)
+        end
+
         function O.Hook(tab)
             local button = tab.TabButton
             button.InputBegan:Connect(function(input)
                 if tab.Draggable == false or O.Dragging or window.Destroyed then return end
                 local kind = input.UserInputType
                 if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch then return end
-                local startPoint = Vector2.new(input.Position.X, input.Position.Y)
+                local isTouch = kind == Enum.UserInputType.Touch
+                local startPoint = O.Point(input.Position, isTouch)
                 local startClock = os.clock()
                 local started = false
                 local ghost, layer, zones, hot
@@ -6828,13 +6842,11 @@ local function createWindowImpl(self, config)
                     if hot then
                         tween(hot.Chip, 0.12, {BackgroundTransparency = 0.3})
                         tween(hot.ChipScale, 0.12, {Scale = 1})
-                        tween(hot.Stroke, 0.12, {Transparency = 1})
                     end
                     hot = zone
                     if zone then
                         tween(zone.Chip, 0.12, {BackgroundTransparency = 0})
-                        tween(zone.ChipScale, 0.12, {Scale = 1.18})
-                        tween(zone.Stroke, 0.12, {Transparency = 0.25})
+                        tween(zone.ChipScale, 0.12, {Scale = 1.2})
                     end
                 end
 
@@ -6868,40 +6880,32 @@ local function createWindowImpl(self, config)
                         Name = "OmniDropZones", BackgroundTransparency = 1, Active = false,
                         Size = UDim2.fromScale(1, 1), ZIndex = 590,
                     }, screenGui)
+                    -- one SMALL chip per dock, drawn exactly where the tab would land (nothing else is drawn)
                     local mp, ms = main.AbsolutePosition, main.AbsoluteSize
                     local topY = (58 + (window._ToolbarH or 0)) * scale
+                    local midX, topMid = mp.X + ms.X / 2, mp.Y + 42 * scale
                     local defs = {
-                        {Dock = "Sidebar", x = mp.X + 10 * scale, y = mp.Y + topY + 50 * scale, w = 132 * scale, h = ms.Y - topY - 62 * scale},
-                        {Dock = "Header", x = mp.X + 10 * scale, y = mp.Y + topY, w = ms.X - 20 * scale, h = 46 * scale},
-                        {Dock = "Left", x = mp.X - 112, y = mp.Y, w = 108, h = ms.Y},
-                        {Dock = "Right", x = mp.X + ms.X + 4, y = mp.Y, w = 108, h = ms.Y},
-                        {Dock = "Top", x = mp.X, y = mp.Y - 66, w = ms.X, h = 62},
-                        {Dock = "Under", x = mp.X, y = mp.Y + ms.Y + 30 * scale, w = ms.X, h = 62},
+                        {Dock = "Left", cx = mp.X - 46 * scale, cy = topMid},
+                        {Dock = "Right", cx = mp.X + ms.X + 46 * scale, cy = topMid},
+                        {Dock = "Top", cx = midX, cy = mp.Y - 33 * scale},
+                        {Dock = "Under", cx = midX, cy = mp.Y + ms.Y + 59 * scale},
+                        {Dock = "Header", cx = midX, cy = mp.Y + topY + 21 * scale},
+                        {Dock = "Sidebar", cx = mp.X + 66 * scale, cy = mp.Y + topY + 100 * scale},
                     }
                     zones = {}
                     for _, def in ipairs(defs) do
-                        if def.w > 12 and def.h > 12 then
-                            -- the drop area itself is invisible (only a thin outline shows on the one under the pointer);
-                            -- what you see is a small label chip in its middle
-                            def.Outline = new("Frame", {
-                                Name = def.Dock, BackgroundTransparency = 1, BorderSizePixel = 0, Active = false,
-                                Position = UDim2.fromOffset(def.x, def.y), Size = UDim2.fromOffset(def.w, def.h), ZIndex = 591,
-                            }, layer)
-                            corner(def.Outline, UDim.new(0, 10))
-                            def.Stroke = stroke(def.Outline, accent, 1, 1.5)
-                            local label = O.ZoneLabels[def.Dock] .. (def.Dock == tab._OmniDock and " •" or "")
-                            def.Chip = new("TextLabel", {
-                                Name = def.Dock .. "Chip", BackgroundColor3 = accent, BackgroundTransparency = 0.3, BorderSizePixel = 0,
-                                AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(def.x + def.w / 2, def.y + def.h / 2),
-                                Size = UDim2.fromOffset(#label * 6 + 20, 20), Text = label, TextColor3 = Color3.new(1, 1, 1),
-                                Font = Enum.Font.GothamBold, TextSize = 9, ZIndex = 592,
-                            }, layer)
-                            corner(def.Chip, UDim.new(1, 0))
-                            stroke(def.Chip, Color3.new(1, 1, 1), 0.75, 1)
-                            def.ChipScale = new("UIScale", {Scale = 0.9}, def.Chip)
-                            tween(def.ChipScale, 0.15, {Scale = 1})
-                            table.insert(zones, def)
-                        end
+                        local label = O.ZoneLabels[def.Dock] .. (def.Dock == tab._OmniDock and " •" or "")
+                        def.Chip = new("TextLabel", {
+                            Name = def.Dock .. "Chip", BackgroundColor3 = accent, BackgroundTransparency = 0.3, BorderSizePixel = 0,
+                            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(def.cx, def.cy),
+                            Size = UDim2.fromOffset(#label * 5 + 16, 16), Text = label, TextColor3 = Color3.new(1, 1, 1),
+                            Font = Enum.Font.GothamBold, TextSize = 8, ZIndex = 592,
+                        }, layer)
+                        corner(def.Chip, UDim.new(1, 0))
+                        stroke(def.Chip, Color3.new(1, 1, 1), 0.75, 1)
+                        def.ChipScale = new("UIScale", {Scale = 0.9}, def.Chip)
+                        tween(def.ChipScale, 0.15, {Scale = 1})
+                        table.insert(zones, def)
                     end
                     -- ghost: a copy of the tab button that follows the pointer
                     local ok, clone = pcall(function() return button:Clone() end)
@@ -6917,12 +6921,12 @@ local function createWindowImpl(self, config)
                     ghost.ZIndex = 600
                     local ghostScale = new("UIScale", {Scale = scale}, ghost)
                     ghost.Parent = screenGui
-                    tween(ghostScale, 0.12, {Scale = scale * 1.08})
+                    tween(ghostScale, 0.12, {Scale = scale * 0.8}) -- the copy shrinks a little: small and out of the way
                     button.Visible = false
                 end
 
                 local function pointerMoved(position)
-                    local point = Vector2.new(position.X, position.Y)
+                    local point = O.Point(position, isTouch)
                     if not started then
                         local distance = (point - startPoint).Magnitude
                         if kind == Enum.UserInputType.Touch then
@@ -6938,12 +6942,11 @@ local function createWindowImpl(self, config)
                         if not started then return end
                     end
                     if ghost then ghost.Position = UDim2.fromOffset(point.X, point.Y) end
-                    local found
+                    -- the nearest chip wins (when the pointer is within ~120 px of it)
+                    local found, best = nil, 120
                     for _, zone in ipairs(zones or {}) do
-                        if point.X >= zone.x and point.X <= zone.x + zone.w and point.Y >= zone.y and point.Y <= zone.y + zone.h then
-                            found = zone
-                            break
-                        end
+                        local distance = (Vector2.new(zone.cx, zone.cy) - point).Magnitude
+                        if distance < best then found, best = zone, distance end
                     end
                     setHot(found)
                 end
@@ -7918,7 +7921,20 @@ local function createWindowImpl(self, config)
                 ZIndex = 17,
                 Visible = false,
             }, holder)
-            new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, list)
+            local listLayout = new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, list)
+            -- 10 or more options: the list becomes a grid, 5 options on one row (fewer than 10 stays a normal list)
+            local GRID_MIN, GRID_COLUMNS = 10, 5
+            local gridLayout = new("UIGridLayout", {
+                CellSize = UDim2.new(1 / GRID_COLUMNS, -4, 0, 34), CellPadding = UDim2.fromOffset(4, 4),
+                FillDirection = Enum.FillDirection.Horizontal, FillDirectionMaxCells = GRID_COLUMNS,
+                SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Left,
+            })
+            local function gridMode() return #options >= GRID_MIN end
+            local function applyListMode()
+                local grid = gridMode()
+                gridLayout.Parent = grid and list or nil
+                listLayout.Parent = (not grid) and list or nil
+            end
 
             local actions
             if actionH > 0 then
@@ -7994,6 +8010,7 @@ local function createWindowImpl(self, config)
             end
 
             local function refreshRows(query, keepScroll)
+                applyListMode()
                 local previousScroll = list.CanvasPosition
                 for _, child in ipairs(list:GetChildren()) do
                     if child:IsA("GuiButton") or child:IsA("TextLabel") then child:Destroy() end
@@ -8046,8 +8063,8 @@ local function createWindowImpl(self, config)
                         end
                         -- light soft white effect on every option, in every theme (a little stronger on the selected ones)
                         addTopLight(row, UDim.new(0, 8), row.ZIndex, selected[text] and 1.6 or 1)
-                        local rowIcon = makeIcon(row, selected[text] and "check" or (element.optionIcon or "circle"), 14, selected[text] and theme.Accent2 or theme.Faint, 20)
-                        if rowIcon then rowIcon.AnchorPoint = Vector2.new(0, 0.5); rowIcon.Position = UDim2.new(0, 10, 0.5, 0) end
+                        local rowIcon = makeIcon(row, selected[text] and "check" or (element.optionIcon or "circle"), gridMode() and 12 or 14, selected[text] and theme.Accent2 or theme.Faint, 20)
+                        if rowIcon then rowIcon.AnchorPoint = Vector2.new(0, 0.5); rowIcon.Position = UDim2.new(0, gridMode() and 8 or 10, 0.5, 0) end
                         new("TextLabel", {
                             BackgroundTransparency = 1,
                             Text = text,
@@ -8056,8 +8073,8 @@ local function createWindowImpl(self, config)
                             TextSize = 10,
                             TextTruncate = Enum.TextTruncate.AtEnd,
                             TextXAlignment = Enum.TextXAlignment.Left,
-                            Position = UDim2.fromOffset(32, 0),
-                            Size = UDim2.new(1, -42, 1, 0),
+                            Position = UDim2.fromOffset(gridMode() and 24 or 32, 0),
+                            Size = UDim2.new(1, gridMode() and -30 or -42, 1, 0),
                             ZIndex = 20,
                         }, row)
                         row.MouseEnter:Connect(function() tween(row, 0.12, {BackgroundColor3 = selected[text] and (isDefaultTheme and theme.DropdownSelected or theme.AccentDark) or (isDefaultTheme and theme.ElementBackgroundHover or elementBoxHover)}) end)
@@ -8098,6 +8115,7 @@ local function createWindowImpl(self, config)
 
             local function recomputeHeight()
                 local count = #visibleOptions(searchQuery)
+                if gridMode() then count = math.ceil(count / GRID_COLUMNS) end -- the list height counts ROWS of 5
                 local listHeight = math.clamp(math.max(1, math.min(count, 6)) * 38, 38, 228)
                 expandedHeight = closedHeight + 48 + actionH + listHeight + 8
                 if open then
@@ -9037,19 +9055,18 @@ local function createWindowImpl(self, config)
             if value == nil then value = element.Value end
             if value == nil then value = 0 end
 
+            -- Stat / Revenue (new style): the same box as every other element (theme element colour + the light white effect +
+            -- the lit border of the new button style). NO coloured background any more: the theme / per-card colour only tints the value.
             local holder = new("Frame", {
-                BackgroundColor3 = Color3.new(1, 1, 1),
+                BackgroundColor3 = elementBox,
                 BorderSizePixel = 0,
                 Size = UDim2.new(1, 0, 0, hasDescription and 80 or 68),
                 LayoutOrder = tab.Order,
                 ZIndex = 9,
             }, tab.Page)
-            corner(holder, UDim.new(0, 12)) -- no border on purpose
+            window._StyleButton(holder, UDim.new(0, 12))
 
-            -- Stat / Revenue card fade (remade): near-black on the LEFT -> vivid colour on the RIGHT,
-            -- with a soft LIGHT lift at the very right edge. Built from many small steps so it is smooth (no banding).
-            --   accent = the colour the card ends in on the right
-            --   Default theme: emerald green. Other themes: their Accent. Per-card override: color = Color3.fromRGB(...)
+            --   accent = the colour of the value: the theme accent (Default theme: green). Per-card override: color = Color3.fromRGB(...)
             local accent
             if typeof(element.color) == "Color3" then
                 accent = element.color
@@ -9060,28 +9077,11 @@ local function createWindowImpl(self, config)
             else
                 accent = theme.Accent
             end
-            local STAT_LIGHT = 0.14 -- how much white is mixed into the far-right edge (the light fade)
-            local STAT_CURVE = 1.7  -- bigger = the dark part lasts longer before it brightens
-            local STAT_STEPS = 12
-            local function statFade(c)
-                -- the darker fade is NOT affected by Effect (same look for Effect = true and false)
-                local dark = Color3.fromRGB(18, 20, 19):Lerp(c, 0.08) -- near black with a tiny tint of the colour
-                local light = c:Lerp(Color3.new(1, 1, 1), STAT_LIGHT)
-                local points = table.create(STAT_STEPS + 1)
-                for i = 0, STAT_STEPS do
-                    local t = i / STAT_STEPS
-                    points[i + 1] = ColorSequenceKeypoint.new(t, dark:Lerp(c, t ^ STAT_CURVE):Lerp(light, t ^ 6))
-                end
-                return ColorSequence.new(points)
-            end
-            local statGradient = new("UIGradient", {
-                Name = "StatSoftFade",
-                Rotation = 0,
-                Color = statFade(accent),
-            }, holder)
+            local valueLabel
+            local function statValueColor(c) return c:Lerp(Color3.new(1, 1, 1), 0.35) end
             local statBaseOriginal = accent
             local function setStatBase(c)
-                statGradient.Color = statFade(c)
+                if valueLabel then valueLabel.TextColor3 = statValueColor(c) end
             end
             registerRecolor("Stat", {
                 Glow = holder, Radius = UDim.new(0, 12),
@@ -9116,12 +9116,12 @@ local function createWindowImpl(self, config)
                 end
             end
             setStatIcon(element.icon)
-            local valueLabel = new("TextLabel", {
+            valueLabel = new("TextLabel", {
                 BackgroundTransparency = 1,
                 Text = "",
-                TextColor3 = theme.White or Color3.new(1, 1, 1),
+                TextColor3 = statValueColor(accent),
                 TextStrokeColor3 = Color3.new(0, 0, 0),
-                TextStrokeTransparency = 0.75,
+                TextStrokeTransparency = 0.85,
                 Font = Enum.Font.GothamBold,
                 TextSize = 22,
                 TextXAlignment = Enum.TextXAlignment.Right,
@@ -10018,6 +10018,28 @@ local function createWindowImpl(self, config)
             local ok,result=pcall(createPlatoboostService,platoConfig)
             if ok then service=result else status.Text="Platoboost setup failed."; status.TextColor3=theme.Danger end
         end
+        -- WebsiteAPI = {...}: your own key website (same options as DarkyX:CreatekeySystem)
+        local siteConfig=settings.WebsiteAPI or settings.WebAPI or settings.CustomAPI or settings.KeyWebsite or settings.Website
+        if not service and type(siteConfig)=="table" then
+            local okSite,builtSite,siteError=pcall(DarkyX._KsWebsite,siteConfig)
+            if okSite and builtSite then
+                task.spawn(builtSite.Prefetch)
+                service={
+                    Verify=function(key) return builtSite.Verify(key) end,
+                    Copy=function()
+                        local okLink,link=builtSite.GetLink()
+                        if okLink then
+                            local clip=setclipboard or toclipboard
+                            if type(clip)~="function" then return false,"Clipboard not supported: "..tostring(link) end
+                            pcall(clip,link)
+                        end
+                        return okLink,link
+                    end,
+                }
+            else
+                status.Text=tostring(okSite and siteError or builtSite); status.TextColor3=theme.Danger
+            end
+        end
         local function accepted(key)
             if service then return service.Verify(key) end
             if type(acceptedKeys)=="table" then
@@ -10543,6 +10565,8 @@ end
 --   PlatoboostAPI  { Type = "Platoboost", ServiceId = 1234, Sercet = "your secret" }
 --                  Get Key copies a link Platoboost generates for the player, Continue verifies the key.
 --                  (optional: UseNonce = false, Host = "...", OnMessage = function(message) end)
+--   WebsiteAPI     your OWN key website: { GetKeyUrl = "https://mysite.com/getkey?hwid={hwid}",
+--                    ValidateUrl = "https://mysite.com/api/validate?key={key}&hwid={hwid}" }  (full list: WEBSITE KEY PROVIDER below)
 --   Theme          "cobalt" / "red" / ...: the theme of the key screen + its notifications. Without it the key screen follows
 --                  DarkyX:SetTheme(...), a window that already exists, or the theme your last CreateWindow used.
 --   SaveKey        also repairs itself: folder DarkyX/Keys first, workspace root as a fallback; a saved key that cannot be
@@ -11029,6 +11053,244 @@ local function ksPlatoboost(cfg)
 end
 DarkyX._KsPlatoboost = ksPlatoboost -- the window's own key panel (Window:CreateKeySystem) uses the same implementation
 
+-- =====================================================================
+-- WEBSITE KEY PROVIDER (your own key system website)
+--   DarkyX:CreatekeySystem({ WebsiteAPI = {...} })   and   Window:CreateKeySystem({ WebsiteAPI = {...} })
+--   DarkyX:CreateKeyWebsite({...})  -> the same provider on its own: provider.GetLink() / provider.Verify(key)
+--
+--   WebsiteAPI = {
+--       GetKeyUrl   = "https://mysite.com/getkey?hwid={hwid}",    -- Get Key copies this link ( {placeholders} are filled in )
+--       -- or  GetKey = function(info) return "https://..." end   -- your own code makes the link (return false, "message" to fail)
+--       -- or  LinkField = "link"  -> GetKeyUrl is REQUESTED and the link is read from that JSON field of the answer
+--       ValidateUrl = "https://mysite.com/api/validate?key={key}&hwid={hwid}",
+--       Method      = "GET" / "POST",                              -- default: GET (POST when Body is set)
+--       Body        = { key = "{key}", hwid = "{hwid}" },          -- a table is sent as JSON; a string is sent as it is
+--       Headers     = { ["Authorization"] = "Bearer xyz" },
+--       -- how the answer is read (all optional, the defaults cover most sites):
+--       SuccessField = "valid",    SuccessValue = true,            -- JSON path, "data.valid" works too
+--       MessageField = "message",                                  -- JSON path of the text shown when the key is refused
+--       SuccessText  = "valid",                                    -- when the site answers with plain text instead of JSON
+--       -- or take over completely:  Validate = function(key, info) return true / false, "message" end
+--       OnMessage = function(message) end,  Hwid = "custom id" / function
+--   }
+--   placeholders: {key} {hwid} {userid} {username} {displayname} {placeid} {gameid} {jobid} {time}
+-- =====================================================================
+local function ksWebsite(cfg)
+    if type(cfg) ~= "table" then return nil, "WebsiteAPI settings are missing." end
+    cfg = ci(cfg)
+    local getKeyUrl = cfg.getkeyurl or cfg.keyurl or cfg.keylink or cfg.link or cfg.url
+    local getKeyFn = type(cfg.getkey) == "function" and cfg.getkey or (type(cfg.getlink) == "function" and cfg.getlink or nil)
+    local validateUrl = cfg.validateurl or cfg.verifyurl or cfg.checkurl or cfg.apiurl
+    local validateFn = type(cfg.validate) == "function" and cfg.validate or (type(cfg.verify) == "function" and cfg.verify or nil)
+    if not validateUrl and not validateFn then return nil, "WebsiteAPI needs ValidateUrl (or a Validate function)." end
+    if validateUrl and type(validateUrl) ~= "string" then return nil, "WebsiteAPI ValidateUrl must be a string." end
+
+    local HttpService = game:GetService("HttpService")
+    local onMessage = type(cfg.onmessage) == "function" and cfg.onmessage or nil
+    local lastMessage = nil
+    local function fail(message)
+        message = tostring(message or "Something went wrong.")
+        message = message:sub(1, 1):upper() .. message:sub(2)
+        lastMessage = message
+        if onMessage then Security.spawn(onMessage, message) end
+        return false, message
+    end
+
+    local function getRequest()
+        return (syn and syn.request) or request or http_request or (http and http.request) or (fluxus and fluxus.request)
+    end
+    local function getHwid()
+        if cfg.hwid ~= nil then
+            local value = cfg.hwid
+            if type(value) == "function" then
+                local ok, result = pcall(value)
+                if ok and result ~= nil then return tostring(result) end
+            elseif tostring(value) ~= "" then
+                return tostring(value)
+            end
+        end
+        if type(gethwid) == "function" then
+            local ok, value = pcall(gethwid)
+            if ok and value ~= nil and tostring(value) ~= "" then return tostring(value) end
+        end
+        local ok, id = pcall(function() return game:GetService("RbxAnalyticsService"):GetClientId() end)
+        if ok and type(id) == "string" and id ~= "" then return id end
+        return tostring(LocalPlayer and LocalPlayer.UserId or 0)
+    end
+    local function urlEncode(text)
+        return (tostring(text):gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", string.byte(c)) end))
+    end
+    local function makeInfo(key)
+        return {
+            key = key, hwid = getHwid(),
+            userid = LocalPlayer and LocalPlayer.UserId or 0,
+            username = LocalPlayer and LocalPlayer.Name or "",
+            displayname = LocalPlayer and LocalPlayer.DisplayName or "",
+            placeid = game.PlaceId, gameid = game.GameId, jobid = game.JobId, time = os.time(),
+        }
+    end
+    -- fill {placeholders}; encode = true for URLs (values are percent-encoded)
+    local function fill(text, info, encode)
+        return (tostring(text):gsub("{(%w+)}", function(name)
+            local value = info[string.lower(name)]
+            if value == nil then return nil end
+            return encode and urlEncode(value) or tostring(value)
+        end))
+    end
+    local function fillValue(value, info)
+        if type(value) == "string" then return fill(value, info, false) end
+        if type(value) == "table" then
+            local copy = {}
+            for k, v in pairs(value) do copy[k] = fillValue(v, info) end
+            return copy
+        end
+        return value
+    end
+    local function readPath(data, path)
+        if type(path) ~= "string" or path == "" then return nil end
+        local node = data
+        for part in string.gmatch(path, "[^%.]+") do
+            if type(node) ~= "table" then return nil end
+            node = node[part]
+            if node == nil then node = nil end
+        end
+        return node
+    end
+    local function same(a, b)
+        return string.lower(tostring(a)) == string.lower(tostring(b))
+    end
+    local function request(url, method, headers, body)
+        local req = getRequest()
+        if req then
+            local packet = {Url = url, Method = method}
+            if headers and next(headers) then packet.Headers = headers end
+            if body ~= nil and method ~= "GET" then packet.Body = body end
+            local ok, response = pcall(req, packet)
+            if ok and type(response) == "table" then return response end
+            return nil, "could not reach the key website."
+        end
+        if method == "GET" and type(game.HttpGet) == "function" then
+            local ok, raw = pcall(function() return game:HttpGet(url) end)
+            if ok then return {StatusCode = 200, Body = tostring(raw)} end
+            return nil, "could not reach the key website."
+        end
+        return nil, "your executor has no HTTP request function."
+    end
+    local function decode(raw)
+        local ok, data = pcall(function() return HttpService:JSONDecode(raw) end)
+        if ok and type(data) == "table" then return data end
+        return nil
+    end
+
+    local linkCache
+    local function getLink()
+        local info = makeInfo("")
+        if getKeyFn then
+            local ok, a, b = pcall(getKeyFn, info)
+            if not ok then return fail("could not make the key link (" .. tostring(a):sub(1, 80) .. ").") end
+            if type(a) == "string" and a ~= "" then return true, a end
+            return fail(b or "could not make the key link.")
+        end
+        if type(getKeyUrl) ~= "string" or getKeyUrl == "" then return fail("no key link was set (GetKeyUrl).") end
+        local linkField = cfg.linkfield
+        if not linkField then return true, fill(getKeyUrl, info, true) end
+        if linkCache then return true, linkCache end
+        local response, reason = request(fill(getKeyUrl, info, true), "GET", fillValue(cfg.headers, info))
+        if not response then return fail(reason) end
+        local data = decode(tostring(response.Body or ""))
+        local link = data and readPath(data, linkField)
+        if type(link) ~= "string" or link == "" then
+            local message = data and readPath(data, cfg.messagefield or "message")
+            return fail(message or "the key website did not return a link.")
+        end
+        linkCache = link
+        return true, link
+    end
+
+    local sending = false
+    local function doVerify(key)
+        local info = makeInfo(key)
+        if validateFn then
+            local ok, accepted, message = pcall(validateFn, key, info)
+            if not ok then return fail("key check error (" .. tostring(accepted):sub(1, 80) .. ").") end
+            if accepted == true then return true end
+            return fail(message or "Invalid key. Please try again.")
+        end
+        local method = string.upper(tostring(cfg.method or (cfg.body ~= nil and "POST" or "GET")))
+        local headers = fillValue(cfg.headers, info) or {}
+        local body
+        if cfg.body ~= nil and method ~= "GET" then
+            if type(cfg.body) == "table" then
+                body = HttpService:JSONEncode(fillValue(cfg.body, info))
+                if not (headers["Content-Type"] or headers["content-type"]) then headers["Content-Type"] = "application/json" end
+            else
+                body = fill(cfg.body, info, false)
+            end
+        end
+        local response, reason = request(fill(validateUrl, info, true), method, headers, body)
+        if not response then return fail(reason) end
+        local status = tonumber(response.StatusCode or response.Status) or 0
+        local raw = tostring(response.Body or "")
+        if status == 429 then return fail("too many requests, please wait a moment.") end
+        if status >= 500 then return fail("the key website has a problem (status " .. tostring(status) .. "), try again later.") end
+        local data = decode(raw)
+        local success, message = false, nil
+        if data then
+            message = readPath(data, cfg.messagefield) or data.message or data.msg or data.error or data.reason or data.detail
+            if cfg.successfield then
+                local want = cfg.successvalue
+                if want == nil then want = true end
+                success = same(readPath(data, cfg.successfield), want)
+            else
+                for _, field in ipairs({"valid", "success", "ok", "authenticated", "allowed", "whitelisted"}) do
+                    if data[field] ~= nil then success = same(data[field], true) break end
+                end
+                if not success and data.status ~= nil then
+                    success = same(data.status, "valid") or same(data.status, "success") or same(data.status, "ok")
+                        or same(data.status, "active") or same(data.status, "true")
+                end
+            end
+        else
+            local text = string.lower((raw:gsub("^%s+", ""):gsub("%s+$", "")))
+            if cfg.successtext ~= nil then
+                success = text == string.lower(tostring(cfg.successtext))
+            else
+                success = text == "true" or text == "valid" or text == "ok" or text == "success" or text == "1" or text == "yes"
+            end
+            if not success and text ~= "" and #text <= 120 and status ~= 404 then message = text end
+        end
+        if type(cfg.onresponse) == "function" then Security.spawn(cfg.onresponse, data or raw, response) end
+        if success then return true end
+        if status == 404 and not message then return fail("the key website was not found (404). Check ValidateUrl.") end
+        return fail(message or "Invalid key. Please try again.")
+    end
+
+    local function verifyKey(key)
+        key = tostring(key or "")
+        if sending then return fail("a request is already being sent, please slow down.") end
+        sending = true
+        local ok, success, message = pcall(doVerify, key)
+        sending = false
+        if ok then return success, message end
+        Security.log("[DarkyX] Website verify error: " .. tostring(success))
+        return fail("could not verify the key (" .. tostring(success):sub(1, 80) .. ").")
+    end
+
+    return {
+        GetLink = getLink,
+        Verify = verifyKey,
+        Prefetch = function() if cfg.linkfield and not getKeyFn then pcall(getLink) end end,
+        LastMessage = function() return lastMessage end,
+    }
+end
+DarkyX._KsWebsite = ksWebsite
+-- the provider on its own (build your own UI around it):  local site = DarkyX:CreateKeyWebsite({ ... }); site.Verify(key); site.GetLink()
+function DarkyX:CreateKeyWebsite(cfg)
+    local provider, reason = ksWebsite(cfg)
+    if not provider then error(tostring(reason), 2) end
+    return provider
+end
+
 -- Saved keys (SaveKey = true): the folder DarkyX/Keys first, the workspace root as a fallback (some executors have no
 -- folder functions, or refuse the folder). Both calls never error.
 function DarkyX._KsWriteKey(name, key)
@@ -11117,6 +11379,19 @@ function DarkyX:CreatekeySystem(config)
             Security.log("[DarkyX] " .. platoError)
         end
     end
+    -- WebsiteAPI = {GetKeyUrl = "...", ValidateUrl = "...", ...}: your OWN key website (see the WEBSITE KEY PROVIDER notes).
+    --   It takes the place of Platoboost: Get Key copies your link, Continue asks your website.
+    local siteConfig = settings.WebsiteAPI or settings.WebAPI or settings.CustomAPI or settings.KeyWebsite or settings.Website
+    if type(siteConfig) == "table" and not plato then
+        local okSite, builtSite, siteError = pcall(ksWebsite, siteConfig)
+        if okSite and builtSite then
+            plato = builtSite
+            platoError = nil
+        else
+            platoError = tostring(okSite and siteError or builtSite)
+            Security.log("[DarkyX] WebsiteAPI setup failed: " .. platoError)
+        end
+    end
     -- Discord = "https://..." : a square box next to the X copies this link (Discord = false hides the box)
     local discordLink = settings.Discord
     if discordLink == nil then discordLink = settings.discord or settings.DiscordLink or settings.DiscordInvite end
@@ -11153,6 +11428,17 @@ function DarkyX:CreatekeySystem(config)
     end
 
     local system = {Passed = false, Cancelled = false, Active = true, Key = nil}
+    -- Parts of the key UI you can drive from your own code (e.g. your website's answer):
+    --   system:Notify(title, content, icon, duration)   the key system popup (same one as "Link copied" / "Key accepted")
+    --   system:SetStatus(text, "ok" / "error" / "info")  the status line under the key box
+    --   system:Submit(key)  press Continue (with a key)   system:SetKey(key)  fill the box   system:Close()  close the key UI
+    function system:Notify(titleText, contentText, icon, duration)
+        return DarkyX:Notify({title = tostring(titleText or "Key System"), content = tostring(contentText or ""), icon = icon or "info", duration = duration or 3}, theme)
+    end
+    function system:SetStatus() end -- replaced once the key UI exists
+    function system:Submit() end
+    function system:SetKey() end
+    function system:Close() end
     function system:Wait()
         while not self.Passed and not self.Cancelled do task.wait(0.05) end
         return self.Passed
@@ -11662,6 +11948,17 @@ function DarkyX:CreatekeySystem(config)
             end
         end
         continueButton.MouseButton1Click:Connect(submit)
+        function system:SetStatus(text, kind)
+            if closing then return end
+            local color = kind == "ok" and okColor() or (kind == "error" and theme.Danger or theme.Muted)
+            setStatus(tostring(text or ""), color)
+        end
+        function system:SetKey(key) if input.Parent then input.Text = tostring(key or "") end end
+        function system:Submit(key)
+            if key ~= nil and input.Parent then input.Text = tostring(key) end
+            task.spawn(submit)
+        end
+        function system:Close() closeUI() end
 
         local linkBusy = false
         getButton.MouseButton1Click:Connect(function()
@@ -11811,6 +12108,11 @@ function DarkyX:CreatekeySystem(config)
     return true, system
 end
 DarkyX.CreateKeySystem = DarkyX.CreatekeySystem
+-- The key system popup on its own (same look as "Link copied" / "Key accepted"):
+--   DarkyX:KeyPopup({title = "Key accepted", content = "Welcome!", icon = "check", duration = 3}, "cobalt")
+function DarkyX:KeyPopup(info, themeName)
+    return DarkyX:Notify(info or {}, getTheme(themeName or DarkyX.CurrentTheme or "default"))
+end
 
 -- The key system / notifications that are created BEFORE the window cannot know the window's theme yet. So CreateWindow
 -- remembers its theme name (in this session and, when writefile exists, in DarkyX/LastTheme.txt) and the NEXT run starts the
