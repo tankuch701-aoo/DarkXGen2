@@ -5801,11 +5801,14 @@ local function createWindowImpl(self, config)
 
         -- build the normal element, but inside the wrapper (and not as a draggable-section element)
         local savedPage, savedOrder, savedSection = tab.Page, tab.Order, rawget(tab, "_FloatSection")
+        local savedActive = rawget(tab, "_ActiveSection") -- a V1 Section above must not pull this V2 element into its box
         tab.Page, tab.Order = wrapper, 0
         rawset(tab, "_FloatSection", nil)
+        rawset(tab, "_ActiveSection", nil)
         local ok, api = pcall(tab[method], tab, cfg)
         tab.Page, tab.Order = savedPage, savedOrder
         rawset(tab, "_FloatSection", savedSection)
+        rawset(tab, "_ActiveSection", savedActive)
         if not ok then
             pcall(function() wrapper:Destroy() end)
             error(api, 0)
@@ -6178,13 +6181,14 @@ local function createWindowImpl(self, config)
             return groupApi
         end
         buildMethods = function(target, container, innerTab)
-            function target:CreateButtonV2(config) return addInner(container, innerTab, "CreateButton", config) end
-            function target:CreateToggleV2(config) return addInner(container, innerTab, "CreateToggle", config) end
-            function target:CreateSliderV2(config) return addInner(container, innerTab, "CreateSlider", config) end
-            function target:CreateInputV2(config) return addInner(container, innerTab, "CreateInput", config) end
+            local function pick(self, config) if self ~= target then return self end return config end -- Section.X({...}) works too
+            function target:CreateButtonV2(config) return addInner(container, innerTab, "CreateButton", pick(self, config)) end
+            function target:CreateToggleV2(config) return addInner(container, innerTab, "CreateToggle", pick(self, config)) end
+            function target:CreateSliderV2(config) return addInner(container, innerTab, "CreateSlider", pick(self, config)) end
+            function target:CreateInputV2(config) return addInner(container, innerTab, "CreateInput", pick(self, config)) end
             target.CreateButton, target.CreateToggle = target.CreateButtonV2, target.CreateToggleV2
             target.CreateSlider, target.CreateInput = target.CreateSliderV2, target.CreateInputV2
-            function target:CreateSectionV2(config) return buildGroup(container, innerTab, config) end
+            function target:CreateSectionV2(config) return buildGroup(container, innerTab, pick(self, config)) end
         end
         buildMethods(api, body, inner)
 
@@ -7532,27 +7536,32 @@ local function createWindowImpl(self, config)
             return nil
         end
         function tab:CreateSectionV2(sectionConfig)
+            if self ~= tab then sectionConfig = self end -- tab.CreateSectionV2({...}) works too
             local sectionV2 = window._CreateFloatSection(tab, sectionConfig, attachElements)
             rawset(tab, "_SectionV2", sectionV2)
             return sectionV2
         end
         function tab:EndSectionV2() rawset(tab, "_SectionV2", nil) end
         function tab:CreateButtonV2(element)
+            if element == nil or self ~= tab then element = (self ~= tab) and self or element end -- tab.CreateButtonV2({...}) works too
             local sectionV2 = currentSectionV2()
             if sectionV2 then return sectionV2:CreateButtonV2(element) end
             return window._CreateFloatWidget("CreateButton", tab, element)
         end
         function tab:CreateToggleV2(element)
+            if element == nil or self ~= tab then element = (self ~= tab) and self or element end -- tab.CreateToggleV2({...}) works too
             local sectionV2 = currentSectionV2()
             if sectionV2 then return sectionV2:CreateToggleV2(element) end
             return window._CreateFloatWidget("CreateToggle", tab, element)
         end
         function tab:CreateSliderV2(element)
+            if element == nil or self ~= tab then element = (self ~= tab) and self or element end -- tab.CreateSliderV2({...}) works too
             local sectionV2 = currentSectionV2()
             if sectionV2 then return sectionV2:CreateSliderV2(element) end
             return window._CreateFloatWidget("CreateSlider", tab, element)
         end
         function tab:CreateInputV2(element)
+            if element == nil or self ~= tab then element = (self ~= tab) and self or element end -- tab.CreateInputV2({...}) works too
             local sectionV2 = currentSectionV2()
             if sectionV2 then return sectionV2:CreateInputV2(element) end
             return window._CreateFloatWidget("CreateInput", tab, element)
@@ -10244,6 +10253,19 @@ local function createWindowImpl(self, config)
                 return okLink, link
             end,
         }
+    end
+
+    -- V2 straight from the window: window:CreateSectionV2({...}) / CreateButtonV2 / CreateToggleV2 / CreateSliderV2 / CreateInputV2 /
+    -- EndSectionV2 use the tab that is open (or the first tab).
+    for _, methodName in ipairs({"CreateSectionV2", "CreateButtonV2", "CreateToggleV2", "CreateSliderV2", "CreateInputV2", "EndSectionV2"}) do
+        window[methodName] = function(self, config)
+            if self ~= window then config = self end
+            local owner = currentTab or window.Tabs[1]
+            if not owner or type(owner[methodName]) ~= "function" then
+                error("DarkyX: create a tab first (window:CreateTab) before " .. methodName, 0)
+            end
+            return owner[methodName](owner, config)
+        end
     end
 
     function window:CreateKeySystem(config)
