@@ -5558,10 +5558,12 @@ local function createWindowImpl(self, config)
     --           Size = UDim2.fromOffset(250, 150),                       -- width + height (scrolls inside when it is longer)
     --           Enabled = true, Scale = "0.70", Draggable = true,
     --       })
-    --       Draggable = true  (default): drag it anywhere, resize it with the grip, the X button hides it.
+    --       Draggable = true  (default): drag it anywhere, resize it with the grip (no close button; Section:SetEnabled(false) hides it).
     --       Draggable = false: no drag / no grip. It turns into a small SQUARE icon button (new button style, light white effect,
-    --                          darker UIStroke) in the middle of the right side of the screen. Click it: the square section opens
-    --                          next to it (at most half the screen high, scrolls inside). X or the button closes it again.
+    --                          darker UIStroke) in the middle of the right side of the screen. Click it: the button disappears (like the
+    --                          floating button of the UI library) and the square section takes its place (at most half the screen
+    --                          high, scrolls inside). A small square arrow button floats OUTSIDE the section, on its left: click it
+    --                          to close the section, the icon button comes back.
     --                          Icon = the picture on the button (ButtonIcon = a different one), Open = true starts it open.
     --                          Section:Open() / Close() / Toggle() / SetOpen(bool)
     --       Section:CreateSliderV2({ Title = "Field of view", Range = {70, 120}, Callback = fn })   -- inside the box
@@ -5764,6 +5766,21 @@ local function createWindowImpl(self, config)
         end
         return holder
     end
+    function H.DrawArrow(parent, size, color, z) -- a crisp ">" (points to the screen edge the section slides into)
+        local holder = new("Frame", {
+            Name = "Icon", BackgroundTransparency = 1, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(size, size), ZIndex = z,
+        }, parent)
+        local arm = size * 0.55
+        for _, direction in ipairs({1, -1}) do
+            new("Frame", {
+                BackgroundColor3 = color, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.new(0.5, size * 0.1, 0.5, -direction * size * 0.28), Size = UDim2.fromOffset(arm + 1, 2.5),
+                Rotation = direction * 45, ZIndex = z,
+            }, holder)
+        end
+        return holder
+    end
     -- docked sections (Draggable = false): a small square icon button on the right side of the screen, in the middle;
     -- the buttons stack above / below each other around the middle.
     H.Docked = {}
@@ -5771,7 +5788,7 @@ local function createWindowImpl(self, config)
         if window.Destroyed then return end
         local list = {}
         for _, widget in ipairs(H.Docked) do
-            if widget.Enabled and widget.Button and widget.Button.Parent then table.insert(list, widget) end
+            if widget.Enabled and not widget.IsOpen and widget.Button and widget.Button.Parent then table.insert(list, widget) end
         end
         local count = #list
         for index, widget in ipairs(list) do
@@ -5892,7 +5909,7 @@ local function createWindowImpl(self, config)
         width = math.clamp(width, 150, 700)
         if fixedHeight then fixedHeight = math.clamp(fixedHeight, HEADER_H + 46, 1200) end
 
-        local DOCK_X = -(6 + H.BTN + 10) -- the box sits left of the icon button
+        local DOCK_X = -6 -- the open box takes the place of the icon button (right edge, middle of the screen)
         local function shownNow() return enabled and (not docked or open) end
 
         local wrapper = new("Frame", {
@@ -5929,21 +5946,17 @@ local function createWindowImpl(self, config)
             Name = "Title", BackgroundTransparency = 1, Text = tostring(cfg.name or "Section"),
             TextColor3 = white, Font = Enum.Font.GothamBold, TextSize = 13,
             TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-            Position = UDim2.new(0, left, 0, 0), Size = UDim2.new(1, -(left + 40), 1, -2), ZIndex = 12,
+            Position = UDim2.new(0, left, 0, 0), Size = UDim2.new(1, -(left + 12), 1, -2), ZIndex = 12,
         }, header)
 
-        local closeButton = H.SquareButton(header, 24, 12)
-        closeButton.AnchorPoint = Vector2.new(1, 0.5)
-        closeButton.Position = UDim2.new(1, -8, 0.5, -1)
-        H.DrawX(closeButton, 10, white, 14)
 
         local body = new("ScrollingFrame", {
             Name = "Body", BackgroundTransparency = 1, BorderSizePixel = 0, Active = true,
             Position = UDim2.fromOffset(0, HEADER_H), Size = UDim2.new(1, 0, 1, -HEADER_H),
             CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-            ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = 3,
-            ScrollBarImageColor3 = theme.Muted, ScrollBarImageTransparency = 0.4,
-            ClipsDescendants = true, ZIndex = 8,
+            ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = docked and 4 or 3,
+            ScrollBarImageColor3 = theme.Muted, ScrollBarImageTransparency = docked and 0.15 or 0.4,
+            ScrollingEnabled = true, ClipsDescendants = true, ZIndex = 8,
         }, card)
         new("UIListLayout", {Padding = UDim.new(0, GAP), SortOrder = Enum.SortOrder.LayoutOrder}, body)
         new("UIPadding", {
@@ -5955,7 +5968,7 @@ local function createWindowImpl(self, config)
         local record = {Wrapper = wrapper, UIScale = uiScale, MinW = 150, MinH = HEADER_H + 46, Fixed = fixedHeight ~= nil}
 
         -- docked: the small square icon button (new button style) in the middle of the right side. Only Draggable = false has it.
-        local dockButton
+        local dockButton, closeOut
         if docked then
             dockButton = H.SquareButton(layer, H.BTN, 6)
             dockButton.AnchorPoint = Vector2.new(1, 0.5)
@@ -5974,6 +5987,11 @@ local function createWindowImpl(self, config)
                     Size = UDim2.fromScale(1, 1), ZIndex = 8,
                 }, dockButton)
             end
+            -- the close button: a small square arrow button OUTSIDE the box (left of it), only while the box is open
+            closeOut = H.SquareButton(layer, 34, 6)
+            closeOut.AnchorPoint = Vector2.new(1, 0.5)
+            closeOut.Visible = false
+            H.DrawArrow(closeOut, 14, iconColor, 8)
             widget.Button = dockButton
             table.insert(H.Docked, widget)
             H.restackDocked()
@@ -6199,16 +6217,22 @@ local function createWindowImpl(self, config)
         api.SetName = api.SetTitle
 
         -- docked: open / close the box (the icon button does the same)
+        local function placeClose()
+            if not closeOut then return end
+            local panelWidth = wrapper.AbsoluteSize.X
+            closeOut.Position = UDim2.new(1, DOCK_X - panelWidth - 6, 0.5, 0)
+        end
         local function placeOpen(animate)
             if not docked then return end
+            widget.IsOpen = open
             wrapper.Visible = shownNow()
-            if dockButton then
-                dockButton:SetAttribute("DockOpen", open)
-                tween(dockButton, 0.15, {BackgroundColor3 = open and headerAccent(theme):Lerp(Color3.new(0, 0, 0), 0.35) or elementBox})
-            end
+            if dockButton then dockButton.Visible = enabled and not open end -- the icon button disappears while the box is open
+            if closeOut then closeOut.Visible = enabled and open end
+            H.restackDocked()
             if open then
                 H.bringToFront(wrapper)
                 queueRefresh()
+                placeClose()
                 if animate then
                     wrapper.Position = UDim2.new(1, DOCK_X + 24, 0.5, 0)
                     tween(wrapper, 0.22, {Position = UDim2.new(1, DOCK_X, 0.5, 0)}, Enum.EasingStyle.Quint)
@@ -6217,6 +6241,7 @@ local function createWindowImpl(self, config)
                 end
             end
         end
+        wrapper:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() if docked then placeClose() end end)
         local function closeAction()
             local onClose = cfg.onclose
             if typeof(onClose) == "function" then Security.spawn(onClose) end
@@ -6251,7 +6276,7 @@ local function createWindowImpl(self, config)
             enabled = H.argument(api, self, value) ~= false
             widget.Enabled = enabled
             wrapper.Visible = shownNow()
-            if dockButton then dockButton.Visible = enabled; H.restackDocked() end
+            if docked then placeOpen(false) end
             if not docked then H.queueRestack() end
         end
         function api:GetEnabled() return enabled end
@@ -6270,12 +6295,13 @@ local function createWindowImpl(self, config)
             if docked then H.removeDocked(widget) else H.removeWidget(widget) end
             pcall(function() wrapper:Destroy() end)
             if dockButton then pcall(function() dockButton:Destroy() end) end
+            if closeOut then pcall(function() closeOut:Destroy() end) end
         end
         api.Destroy = api.Remove
 
-        closeButton.MouseButton1Click:Connect(function()
-            api:SetOpen(false)
-        end)
+        if closeOut then
+            closeOut.MouseButton1Click:Connect(function() api:SetOpen(false) end)
+        end
         if dockButton then
             dockButton.MouseButton1Click:Connect(function() api:SetOpen(not open) end)
         end
